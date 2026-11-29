@@ -1,54 +1,62 @@
 # Cambios
 
-## 2.7.3
+Cada versión, en lenguaje simple. Pandex muestra la sección de la versión nueva
+cuando buscas actualizaciones desde el menú.
 
+## 2.9.0
+
+- **Interfaz con estilo limpio.** Neutros limpios (blanco y grises; `#212121` en modo oscuro),
+  botón principal negro (blanco en oscuro), botones y filtros en píldora, menús flotantes
+  redondeados con fundido corto y tooltips oscuros, con contraste WCAG AA en todos los pares.
 - **«Configurar Canvas…» movido dentro de Configuración → Tareas.** El menú rápido de la
   mascota queda más limpio; el asistente de Canvas sigue abriéndose solo la primera vez y
   cuando lo necesites desde *Configuración → Tareas → Configurar Canvas…*.
-- **Experiencia UX tipo ChatGPT Desktop y nuevo compositor de IA.** «Delegar a una IA»
-  reemplaza el antiguo cuadro de texto por un chat rápido moderno (`pandex/ui/compositor_ia.py`)
-  con cápsula de escritura (`Enter` envía, `Shift+Enter` nueva línea), botón circular, chips de
-  sugerencias, selector de proveedor, burbujas con botón *Copiar* y carga bajo demanda (0 KB en
-  arranque).
-- **Guías paso a paso integradas en cada plugin y documentación.** Nuevas guías en
-  `docs/guia-google-calendar.md`, `docs/guia-ia.md` y `README.md` de cada conector oficial,
-  legibles directamente dentro de Pandex con el botón **Ver guía** en *Conexiones* y *Extensiones*.
-
-## 2.7.2
-
-- **Interfaz con estilo tipo ChatGPT.** Neutros limpios (blanco y grises; `#212121` en modo
-  oscuro), botón principal negro (blanco en oscuro), botones y filtros en píldora, menús flotantes
-  muy redondeados que aparecen con un fundido corto, entradas suaves tipo compositor y tooltips
-  oscuros. Contraste WCAG AA en todos los pares.
-- **Arranque más liviano.** El conector de Google Calendar ya no fuerza un horario cada 30 min:
-  APScheduler y su hilo solo se cargan si tú programas una tarea (ahorra ~5 MB al abrir).
-
-## 2.7.1
-
-- **Interfaz dinámica estilo estudio con colores propios de Pandex.** Paleta cálida clara y
-  oscura (marfil/piedra y grafito cálido, azul del panda y terracota) con contraste WCAG AA,
-  tarjetas bento con realce al pasar el cursor, píldoras segmentadas, badges de estado,
-  tipografía moderna y transiciones de 130 ms sin temporizadores en reposo ni estilos hardcoded
-  fuera de `pandex/ui/tema.py`.
 - **Galería directa de Codex Pets.** Explora, filtra y descarga personajes de `codex-pets.net`
   directo en Pandex sin abrir el navegador, con catálogo curado sin conexión, caché acotada de
   miniaturas (máx. 60) y aplicación inmediata desde Apariencia o el menú.
-- **Conexiones de IA y Google Calendar.** Página de Conexiones con adaptadores locales para
-  OpenCode, Antigravity, Claude Code, Codex, Gemini y Ollama, proveedores API compatibles
-  aprobados, OAuth PKCE para Google Calendar (en formato de 12 horas) y confirmación antes de
-  crear o actualizar eventos.
+- **Google Calendar y guía integrada.** Página *Conexiones* con OAuth PKCE para Google Calendar
+  (formato de 12 horas), confirmación antes de crear o actualizar eventos y guía paso a paso en
+  `docs/guia-google-calendar.md` legible dentro de Pandex con **Ver guía**.
 - **Tienda segura de plugins y extensiones.** Búsqueda, filtros por estado/origen, revisión de
   permisos y huella SHA-256 antes de instalar o actualizar, activación/desactivación y recarga
   automática de tareas.
+- **Arranque más liviano.** El conector de Google Calendar no fuerza un horario fijo cada 30 min:
+  APScheduler y su hilo solo se cargan si tú programas una tarea.
+
+## 2.8.0
+
+- **Descargas completas en cursos como Programación I.** Pandex ahora pide todos los ítems de un
+  módulo aunque Canvas corte la lista en los primeros 10, baja los archivos que tienen el mismo
+  nombre genérico en distintas semanas (`Ejercicios.pdf`, `Guia.pdf`, `main.py`…) cuando su tamaño
+  cambia, extrae los archivos publicados dentro de páginas (`Page`), tareas (`Assignment`) o
+  enlaces del módulo y empareja secciones con decimales (`Laboratorio 1.01`).
+- **Elegir si bajar archivos repetidos cada semana.** En el asistente de Canvas y en Configuración
+  → Tareas → Sincronizar Canvas puedes elegir entre «Descargar solo una vez» o «Descargar siempre
+  (en cada semana)» para los archivos que el docente repite todas las semanas (como el PDF de la AP
+  en Fundamentos del Cálculo).
+- **Material adicional.** Reconoce y descarga los subencabezados y módulos de «Material adicional» y
+  «Material complementario» en cualquier modo de configuración, y los incluye como material de
+  estudio al convertir a Markdown.
+- **Descargas desde Google Drive (con cuenta institucional).** Si un módulo o página enlaza a un
+  archivo, documento, presentación u hoja de cálculo de Google Drive, Pandex lo descarga. Si el
+  enlace pide tu cuenta de la universidad y la predeterminada del navegador es tu cuenta personal,
+  prueba las demás cuentas de tu perfil y, si hace falta, abre el navegador para que cambies a tu
+  cuenta institucional.
+
+## 2.7.1
+
+- **Adaptado a nombres en inglés (`Semester`, `Week`, `Course`, `Lecture`, `Theory`, `Laboratory`…).**
+  Pandex ahora reconoce semanas como `Week 01`, `Week_01`, `Wk 3` o `W03` (sin confundir `Semester`
+  ni `Course` con una semana), empareja cursos `Lecture`/`Theory` + `Laboratory`/`Lab`, reutiliza
+  tus carpetas en inglés (`Class Material`, `Activities`, `Assignments`, `Readings`, `Syllabus`…),
+  actualiza mitades y secciones al reconectar tu carpeta y clasifica material de estudio en inglés
+  en «Convertir a Markdown».
 
 ## 2.6.8
 
 - **Plugins personales preparados para seguir al actualizar o desinstalar Pandex.**
   Se agregó la base segura de manifiestos y paquetes, rutas fuera del repositorio y conservación
   de plugins personales.
-
-Cada versión, en lenguaje simple. Pandex muestra la sección de la versión nueva
-cuando buscas actualizaciones desde el menú.
 
 ## 2.7.0
 

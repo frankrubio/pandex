@@ -10,17 +10,9 @@ Los programas que Pandex abre (tu navegador, rclone, pip) están en ``docs/priva
 from urllib.parse import urlsplit
 
 GITHUB = frozenset({"raw.githubusercontent.com", "codeload.github.com", "github.com", "api.github.com"})
+GOOGLE_DRIVE = frozenset({"drive.google.com", "docs.google.com", "drive.usercontent.google.com"})
 GOOGLE = frozenset({"accounts.google.com", "oauth2.googleapis.com", "www.googleapis.com"})
 CODEX_PETS = frozenset({"codex-pets.net"})
-PROVEEDORES_IA = frozenset({
-    "api.openai.com",
-    "api.anthropic.com",
-    "openrouter.ai",
-    "api.x.ai",
-    "generativelanguage.googleapis.com",
-    "api.groq.com",
-    "api.deepseek.com",
-})
 
 
 class ErrorRed(RuntimeError):
