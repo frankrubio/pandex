@@ -554,5 +554,266 @@ class ExploradorDeArchivos(unittest.TestCase):
         self.assertEqual(len(nav.resultado["archivos"]), 2)
 
 
+class EstiloAntigravityYTienda(unittest.TestCase):
+    """IU-01, IU-02, nueva paleta Antigravity, Conexiones y Tienda de Extensiones."""
+
+    def setUp(self):
+        self.carpeta = Path(tempfile.mkdtemp())
+        self.config = Config(self.carpeta / "config.json")
+        tema.aplicar(app)
+
+    def tearDown(self):
+        shutil.rmtree(self.carpeta, ignore_errors=True)
+
+    @staticmethod
+    def _contraste(hex_a, hex_b):
+        def lum(hex_c):
+            rgb = [int(hex_c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            lin = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb]
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+        l1, l2 = lum(hex_a), lum(hex_b)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+    def test_contraste_de_paletas(self):
+        """IU-02: todo par texto/fondo principal en CLARO y OSCURO tiene contraste >= 4.5:1."""
+        pares = [
+            ("texto", "fondo"), ("texto", "superficie"), ("texto", "superficie_2"), ("texto", "acento_suave"),
+            ("texto_suave", "fondo"), ("texto_suave", "superficie"), ("texto_suave", "superficie_2"),
+            ("sobre_acento", "acento"), ("sobre_acento", "acento_hover"),
+            ("acento", "fondo"), ("acento", "superficie"), ("acento", "superficie_2"), ("acento", "acento_suave"),
+            ("exito", "fondo"), ("exito", "superficie"), ("exito", "superficie_2"), ("exito", "acento_suave"),
+            ("aviso", "fondo"), ("aviso", "superficie"), ("aviso", "superficie_2"),
+            ("error", "fondo"), ("error", "superficie"),
+            ("terracota", "fondo"), ("terracota", "superficie"),
+        ]
+        for nombre, paleta in (("CLARO", tema.CLARO), ("OSCURO", tema.OSCURO)):
+            for fg, bg in pares:
+                with self.subTest(tema=nombre, fg=fg, bg=bg):
+                    ratio = self._contraste(paleta[fg], paleta[bg])
+                    self.assertGreaterEqual(ratio, 4.5, f"{nombre} {fg} sobre {bg}: {ratio:.2f} < 4.5")
+
+    def test_colores_solo_en_tema(self):
+        """IU-01: ningún módulo en pandex/ (fuera de tema.py, personajes.py y comentarios) hardcodea #RRGGBB ni font-size."""
+        import io
+        import re
+        import tokenize
+
+        from pandex.rutas import RAIZ
+
+        patron_color = re.compile(r"#[0-9a-fA-F]{6}\b")
+        patron_estilo = re.compile(r"\b(?:font-size|border-radius)\s*:")
+        excluidos = {"tema.py", "personajes.py"}
+        ofensas = []
+        for archivo in sorted((RAIZ / "pandex").rglob("*.py")):
+            if archivo.name in excluidos:
+                continue
+            fuente = archivo.read_text(encoding="utf-8")
+            for tok in tokenize.generate_tokens(io.StringIO(fuente).readline):
+                if tok.type == tokenize.STRING:
+                    if patron_color.search(tok.string) or patron_estilo.search(tok.string):
+                        ofensas.append(f"{archivo.relative_to(RAIZ)}:{tok.start[0]} -> {tok.string[:40]}")
+        self.assertEqual(ofensas, [], f"Estilos hardcoded encontrados: {ofensas}")
+
+    def test_iconos_y_animacion_pagina(self):
+        from PyQt6.QtCore import QTimer
+        from PyQt6.QtWidgets import QWidget
+
+        from pandex.ui import iconos
+
+        self.assertEqual(tema.FUENTE_TITULO, "Segoe UI Variable Display")
+        # estilo tipo ChatGPT: botón principal negro en claro y blanco en oscuro, fondo #212121
+        self.assertEqual(tema.CLARO["acento"], "#0D0D0D")
+        self.assertEqual(tema.OSCURO["acento"], "#ECECEC")
+        self.assertEqual(tema.OSCURO["fondo"], "#212121")
+        from PyQt6.QtWidgets import QMenu
+
+        menu = QMenu()
+        tema.animar_menu(menu)
+        self.assertEqual([t for t in menu.findChildren(QTimer) if t.isActive()], [])
+        menu.deleteLater()
+        for nombre in ("ia", "calendario", "tienda", "escudo"):
+            with self.subTest(icono=nombre):
+                self.assertFalse(iconos.icono(nombre).isNull())
+
+        w = QWidget()
+        tema.animar_cambio_pagina(w)
+        activos = [t for t in w.findChildren(QTimer) if t.isActive()]
+        self.assertEqual(activos, [])
+        w.deleteLater()
+
+    def test_configuracion_conexiones_y_tienda_extensiones(self):
+        from unittest import mock
+
+        from PyQt6.QtCore import Qt
+
+        from pandex import app as mod_app, codex_pets, plugins, rutas
+        from pandex.ui import configuracion
+        from pandex.ui.configuracion import DialogoCodexPets, DialogoConfiguracion
+
+        personal = self.carpeta / "plugins_personales"
+        personal.mkdir()
+        plugins.sembrar_conectores(personal)
+        cambios = []
+
+        with mock.patch.object(rutas, "PLUGINS_PERSONALES", personal), \
+                mock.patch.object(configuracion.rutas, "PLUGINS_PERSONALES", personal), \
+                mock.patch.object(mod_app, "PLUGINS_PERSONALES", personal):
+            dlg = DialogoConfiguracion(self.config, [], al_cambiar_extensiones=lambda: cambios.append(1))
+            proveedores = [dlg.ia_tipo.itemData(i) for i in range(dlg.ia_tipo.count())]
+            for esperado in ("opencode", "antigravity", "claude", "codex", "gemini", "ollama", "compatible"):
+                self.assertIn(esperado, proveedores)
+
+            dlg.ia_tipo.setCurrentIndex(dlg.ia_tipo.findData("opencode"))
+            self.assertTrue(dlg.ia_endpoint.isHidden())
+            self.assertFalse(dlg.ia_ejecutable.isHidden())
+
+            dlg.ia_tipo.setCurrentIndex(dlg.ia_tipo.findData("compatible"))
+            self.assertFalse(dlg.ia_endpoint.isHidden())
+            self.assertFalse(dlg.ia_clave.isHidden())
+            self.assertTrue(dlg.ia_ejecutable.isHidden())
+
+            # Google Calendar, Codex Pets y Tienda presentes; Mi Depa retirado de Conexiones
+            for attr in ("google_cliente", "google_secret", "cal_titulo", "cal_inicio", "cal_fin", "cal_id",
+                         "cal_estado", "explorar_codex_btn",
+                         "extensiones_lista", "extension_detalle", "extension_instalar", "extension_eliminar"):
+                self.assertTrue(hasattr(dlg, attr), f"Falta atributo {attr}")
+            for retirado in ("depa_int_1", "depa_int_2", "depa_int_3", "depa_yo", "depa_estado"):
+                self.assertFalse(hasattr(dlg, retirado), f"Atributo retirado aún presente: {retirado}")
+
+            # Tienda: filtros, búsqueda, tema oscuro y desactivar un plugin llama al callback
+            self.assertGreaterEqual(dlg.extensiones_lista.count(), 2)
+            ids_tienda = [
+                dlg.extensiones_lista.item(i).data(Qt.ItemDataRole.UserRole)["id"]
+                for i in range(dlg.extensiones_lista.count())
+                if dlg.extensiones_lista.item(i).data(Qt.ItemDataRole.UserRole)
+            ]
+            self.assertNotIn("depa", ids_tienda)
+            dlg.extensiones_lista.setCurrentRow(0)
+            self.assertIn("frankrubio", dlg.extension_detalle.text())
+            self.assertIn("MIT", dlg.extension_detalle.text())
+
+            dlg._botones_filtro["catalogo"].click()
+            self.assertTrue(all(
+                not dlg.extensiones_lista.item(i).isHidden()
+                for i in range(dlg.extensiones_lista.count())
+                if dlg.extensiones_lista.item(i).data(Qt.ItemDataRole.UserRole)
+            ))
+            dlg.extension_buscar.setText("calendar")
+            visibles = [
+                dlg.extensiones_lista.item(i).data(Qt.ItemDataRole.UserRole)["id"]
+                for i in range(dlg.extensiones_lista.count())
+                if not dlg.extensiones_lista.item(i).isHidden() and dlg.extensiones_lista.item(i).data(Qt.ItemDataRole.UserRole)
+            ]
+            self.assertEqual(visibles, ["calendar_google"])
+            dlg._botones_filtro["todos"].click()
+            dlg.extension_buscar.clear()
+
+            dlg.extension_toggle.click()
+            self.assertEqual(cambios, [1])
+
+            # Galería Codex Pets construye limpio con respaldo offline
+            with mock.patch.object(codex_pets, "buscar_catalogo", return_value={"pets": list(codex_pets.DESTACADOS[:4]), "total": 4, "en_linea": False}):
+                dlg_codex = DialogoCodexPets(self.config, parent=dlg, cargar_al_abrir=False)
+                dlg_codex._al_cargar_catalogo(0, {"pets": list(codex_pets.DESTACADOS[:4]), "total": 4, "en_linea": False})
+                self.assertEqual(dlg_codex.lista.count(), 4)
+                self.assertEqual(dlg_codex.instalar_btn.property("rol"), "primario")
+                self.assertFalse(dlg_codex.grab().isNull())
+                dlg_codex.deleteLater()
+
+            # Tema oscuro renderiza limpio
+            tema.aplicar(app, oscuro=True)
+            dlg.navegacion.setCurrentRow(dlg.navegacion.count() - 2)
+            self.assertFalse(dlg.grab().isNull())
+            tema.aplicar(app)
+
+            # Actualizar ZIP con permisos nuevos pide confirmación mencionando el permiso nuevo
+            zip_v1 = self.carpeta / "mi_p_v1.zip"
+            zip_v2 = self.carpeta / "mi_p_v2.zip"
+            for ruta_z, ver, perms in (
+                (zip_v1, "1.0.0", ["avisos.locales"]),
+                (zip_v2, "1.1.0", ["avisos.locales", "calendario.escribir"]),
+            ):
+                with zipfile.ZipFile(ruta_z, "w") as zf:
+                    zf.writestr("manifest.json", json.dumps({
+                        "id": "mi_ext",
+                        "nombre": "Mi Extensión",
+                        "version": ver,
+                        "entrada": "mi_ext.py",
+                        "licencia": "MIT",
+                        "permisos": perms,
+                    }))
+                    zf.writestr("mi_ext.py", "class Task:\n    id = 'mi_ext'\n    def run(self, ctx):\n        return {'ok': True}\n")
+
+            plugins.instalar_personal(zip_v1, personal)
+            mensajes = mock.Mock()
+            mensajes.StandardButton.Yes = 1
+            mensajes.StandardButton.No = 0
+            mensajes.question.return_value = 1
+            with mock.patch.object(configuracion.QFileDialog, "getOpenFileName", return_value=(str(zip_v2), "")), \
+                    mock.patch.object(configuracion, "QMessageBox", mensajes):
+                dlg._instalar_extension()
+            self.assertIn("calendario.escribir", mensajes.question.call_args.args[2])
+            self.assertEqual(plugins.leer_manifest(personal / "mi_ext")["version"], "1.1.0")
+            self.assertEqual(len(cambios), 2)
+
+            # Verificar _recargar_tareas silencioso en PandexApp
+            falsa_app = mock.MagicMock()
+            falsa_app.tareas = []
+            mod_app.PandexApp._recargar_tareas(falsa_app, silencioso=True)
+            falsa_app.mascota.decir.assert_not_called()
+            mod_app.PandexApp._recargar_tareas(falsa_app, silencioso=False)
+            falsa_app.mascota.decir.assert_called_once()
+            dlg.deleteLater()
+
+    def test_configurar_canvas_en_configuracion_y_compositor_ia_y_guias(self):
+        """Configurar Canvas vive en Configuración → Tareas; IA usa compositor moderno; plugins tienen guías."""
+        from PyQt6.QtCore import QTimer
+
+        from pandex import plugins, tareas as mod_tareas
+        from pandex.ui.compositor_ia import DialogoCompositorIA
+        from pandex.ui.configuracion import DialogoConfiguracion
+        from pandex.ui.guia import DialogoGuia
+
+        personal = self.carpeta / "plugins_personales"
+        plugins.sembrar_conectores(personal)
+
+        # 1. Botón Configurar Canvas… dentro de Configuración → Tareas
+        configuradas = []
+        dlg = DialogoConfiguracion(
+            self.config,
+            mod_tareas.descubrir(),
+            al_configurar_tarea=lambda t: configuradas.append(t.id),
+        )
+        self.assertTrue(hasattr(dlg, "configurar_canvas_btn"))
+        dlg.configurar_canvas_btn.click()
+        self.assertEqual(configuradas, ["sync_canvas"])
+        self.assertTrue(hasattr(dlg, "extension_guia"))
+        dlg.deleteLater()
+
+        # 2. Compositor de IA estilo ChatGPT Desktop (0 timers en reposo, sugerencias, envío)
+        chat = DialogoCompositorIA(carpeta=personal / "ia")
+        self.assertFalse(chat.btn_enviar.isEnabled())
+        chat._usar_sugerencia("Explica recursion")
+        self.assertTrue(chat.btn_enviar.isEnabled())
+        self.assertEqual([t for t in chat.findChildren(QTimer) if t.isActive()], [])
+        self.assertFalse(chat.grab().isNull())
+        chat.deleteLater()
+
+        # 3. Guías paso a paso embebidas en cada conector oficial
+        guia_cal = plugins.leer_guia(personal, "calendar_google")
+        guia_ia = plugins.leer_guia(personal, "ia")
+        self.assertIn("Google Cloud Console", guia_cal)
+        self.assertIn("App de escritorio", guia_cal)
+        self.assertIn("API compatible", guia_ia)
+        visor = DialogoGuia("Google Calendar", guia_cal)
+        self.assertFalse(visor.grab().isNull())
+        visor.deleteLater()
+
+        # 4. Plantilla de IA ya no usa el antiguo QInputDialog
+        self.assertNotIn("QInputDialog", (personal / "ia" / "ia.py").read_text(encoding="utf-8"))
+        self.assertIn("compositor_ia", (personal / "ia" / "ia.py").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

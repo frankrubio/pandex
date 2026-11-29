@@ -27,18 +27,24 @@ que hace Pandex, es un error: repórtalo (ver [SECURITY.md](../SECURITY.md)).
 | Cuándo corrió cada tarea | `ultimas_ejecuciones.json` (carpeta de datos) | ponerse al día si la PC estuvo apagada |
 | Movimientos de un reordenamiento | `reordenamientos/` (carpeta de datos) | poder deshacerlo |
 | Personajes que añadiste | `personajes/` (carpeta de datos) | mostrarlos |
+| Caché de miniaturas de Codex Pets | `cache_codex_pets/` (carpeta de datos, máx. 60) | mostrar vistas previas en la galería de Codex Pets |
 | Plugins personales y su estado local | `plugins_personales/` (carpeta de datos) | mantener tus extensiones al actualizar |
+| Estado de plugins activos o desactivados | `plugins_personales/activos.json` (carpeta de datos) | recordar qué plugins están activos |
 | Caché de plugins publicados | `plugins_publicados/` (carpeta de datos) | instalar sin modificar el repositorio |
 | Configuración local de IA | `plugins_personales/ia/estado.json` | proveedor, ejecutable, endpoint y modelo; sin clave |
-| Clave de IA compatible | almacén seguro del sistema | autenticar el proveedor elegido |
-| Refresh token de Google Calendar | almacén seguro del sistema | renovar el acceso sin contraseña |
+| Configuración local de Google Calendar | `plugins_personales/calendar_google/estado.json` | `client_id`, `calendar_id` y estado de conexión; sin tokens |
+| Configuración local de Mi Depa | `plugins_personales/depa/estado.json` | integrantes, quién eres tú, URL opcional, correo, faltas y fondo; sin tokens ni claves |
+| Respaldo privado de credenciales | `credenciales.json` (carpeta de datos, `0600`) | respaldo privado si no hay almacén seguro del sistema |
+| Clave de IA compatible | almacén seguro del sistema (o `credenciales.json` `0600`) | autenticar el proveedor elegido |
+| Refresh token y secreto opcional de Google Calendar | almacén seguro del sistema (o `credenciales.json` `0600`) | renovar el acceso sin contraseña |
+| Claves OTP y token opcional de Depa Web | almacén seguro del sistema (o `credenciales.json` `0600`) | autenticar la consulta opcional a Depa Web |
 | Respaldos de actualizaciones | `respaldos/` (carpeta de datos) | volver atrás si algo sale mal |
 | Punto de vuelta de la última actualización (versiones y archivos, nada tuyo) | `actualizacion.json` (carpeta de datos) | «Volver a la versión anterior» |
 | Registro de eventos | `logs/pandex.log` (carpeta de Pandex, máx. ~4 MB) | entender qué pasó |
 
 **Carpeta de datos:** `%LOCALAPPDATA%\Pandex` en Windows, `~/.local/share/Pandex` en Linux.
 En Linux, la carpeta de datos y los perfiles del navegador son solo para tu usuario (`0700`), y
-`sesion_canvas.json` y `rclone.conf` también (`0600`). En Windows, `%LOCALAPPDATA%` ya es solo tuyo.
+`sesion_canvas.json`, `credenciales.json`, `plugins_personales/depa/estado.json` y `rclone.conf` también (`0600`). En Windows, `%LOCALAPPDATA%` ya es solo tuyo.
 
 ### Las claves de `config.json`
 
@@ -66,6 +72,10 @@ El registro incluye nombres de cursos y de archivos, y rutas de tu PC. Por eso:
 | GitHub (`api.github.com`, `github.com`, `raw.githubusercontent.com`, `codeload.github.com`) | al buscar actualizaciones (una vez al día como máximo; se puede apagar) | nada tuyo: lee la última versión publicada y sus novedades, y descarga su ZIP y su SHA-256 (GitHub los sirve desde `release-assets.githubusercontent.com`) |
 | PyPI (`pypi.org`, `files.pythonhosted.org`) | al instalar o actualizar Pandex o una función opcional | nada tuyo: descarga paquetes |
 | GitHub (`github.com`, que sirve el archivo desde `release-assets.githubusercontent.com`) | solo al instalar, si no tienes Python 3.12 o más nuevo y aceptas bajar uno | nada tuyo: descarga Python (python-build-standalone) y lo comprueba con la huella fija de `herramientas/python_portatil.txt` |
+| Google (`accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`) | solo si conectas y usas Google Calendar | autorización OAuth PKCE y lectura/creación de eventos confirmados |
+| Proveedores de IA aprobados (`api.openai.com`, `api.anthropic.com`, `openrouter.ai`, `api.x.ai`, `generativelanguage.googleapis.com`, `api.groq.com`, `api.deepseek.com`) | solo si configuras IA en modo API compatible y delegas una tarea | el texto de la tarea que enviaste |
+| Codex Pets (`codex-pets.net`) | solo al abrir la galería de Codex Pets o descargar un diseño | consultas de búsqueda/orden del catálogo, vista previa y descarga de la mascota elegida |
+| Depa Web opcional (`*.supabase.co`, `*.vercel.app`) | solo si conectas Depa Web con correo y OTP en Mi Depa | autenticación OTP y lectura de tareas/ausencias de tu depa |
 
 Programas que Pandex abre y que hablan por su cuenta:
 

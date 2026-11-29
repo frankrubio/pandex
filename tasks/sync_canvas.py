@@ -15,6 +15,7 @@ class Task:
     descripcion = "Baja el material nuevo de Canvas y lo ordena en tu carpeta"
     schedule = None  # el asistente puede poner uno (p. ej. todos los días a las 7:00 p. m.)
     configurar_texto = "Configurar Canvas…"
+    configurar_en_menu = False  # vive dentro de Configuración → Tareas, no en el menú rápido
 
     def necesita_configurar(self, params):
         return not esta_configurado(params)

@@ -16,6 +16,7 @@ devuelven.
 | `pandex/credenciales.py` | Credenciales en el almacén seguro del sistema, nunca en Git ni `config.json`. |
 | `pandex/ia.py` | Adaptadores locales y remotos de IA con argumentos separados y endpoints permitidos. |
 | `pandex/calendar_google.py` | OAuth PKCE y API oficial de Google Calendar con acciones confirmadas. |
+| `pandex/codex_pets.py` | Cliente directo de Codex Pets (`codex-pets.net`): catálogo, caché de miniaturas e instalación sin navegador. |
 | `pandex/ejecutor.py` | `Ejecutor`: corre una tarea a la vez en un `QThread`. |
 | `pandex/programador.py` | `Programador`: dispara tareas con horario cron (APScheduler). |
 | `pandex/config.py` | `Config`: `config.json` con valores por defecto y guardado atómico. Si el archivo está dañado, abre con la última copia buena (`DATOS/config-ultima-buena.json`) o con los valores de fábrica. |
@@ -36,7 +37,7 @@ devuelven.
 | `pandex/horas.py` | Horas y fechas para el usuario, en formato de 12 horas (*7:05 p. m.*). |
 | `pandex/personaje_nuevo.py` | «Añadir personaje…»: convierte una imagen o un GIF en un personaje (Pillow, solo al usarlo). |
 | `pandex/comprimir.py` | «Comprimir carpeta»: crea el `.zip` y, si hay Ghostscript, aligera los PDF (los originales no se tocan). |
-| `pandex/ui/` | `mascota.py` (la ventana, estática), `personajes.py` (el catálogo de `assets/personajes/`), `logo.py` (el logo y los íconos), `globo.py`, `tema.py` (colores, tipografía y la hoja de estilos claro/oscuro), `iconos.py` y los diálogos de configuración, informe, registro y actualización. |
+| `pandex/ui/` | `mascota.py` (la ventana, estática), `personajes.py` (el catálogo de `assets/personajes/`), `logo.py` (el logo y los íconos), `globo.py`, `tema.py` (paleta neutra estilo ChatGPT Desktop claro/oscuro, tipografía y QSS), `compositor_ia.py` (chat rápido bajo demanda para IA), `guia.py` (visor Markdown de guías por plugin), `iconos.py` y los diálogos de configuración, informe, registro y actualización. |
 | `pandex/markdown/proceso.py` | Corre la conversión a Markdown en un proceso hijo (la memoria del conversor se libera al terminar). |
 | `pandex/actualizar.py` | «Buscar actualizaciones…»: compara con la última versión publicada en GitHub (o `main` si no hay ninguna) y actualiza con git o con el ZIP comprobado con su SHA-256, con respaldo (spec 012). Al arrancar aparta los archivos que dejaron versiones anteriores (`OBSOLETOS`), porque el ZIP solo agrega y reemplaza. |
 | `pandex/canvas/` | Sincronizar Canvas → [sincronizar-canvas.md](sincronizar-canvas.md) |
@@ -84,7 +85,7 @@ Reglas del modelo de hilos:
 `PandexApp.iniciar()` muestra la mascota y, 1,5 s después, revisa cada tarea que define
 `necesita_configurar(params)`. Si alguna devuelve `True` (y nunca se le mostró su asistente),
 se abre su `configurar(ctx)`. Se marca `asistente_visto` en su configuración para no
-insistir en cada arranque; el asistente sigue disponible en el menú.
+insistir en cada arranque; para Canvas el asistente vuelve a abrirse desde **Configuración → Tareas → Configurar Canvas…**.
 
 Para Canvas, "configurado" significa tener `destino` y al menos un curso en `cursos`
 (`pandex.canvas.sincronizar.esta_configurado`).
@@ -106,6 +107,7 @@ Para Canvas, "configurado" significa tener `destino` y al menos un curso en `cur
 | Descargas y conversiones a medio hacer | `%LOCALAPPDATA%\Pandex\descargas`, `md_tmp` | no |
 | Plugins personales | `DATOS/plugins_personales/<id>` | no |
 | Caché de plugins publicados | `DATOS/plugins_publicados/<id>` | no |
+| Caché de miniaturas de Codex Pets | `DATOS/cache_codex_pets/` (máx. 60 archivos) | no |
 
 La variable de entorno `PANDEX_DATOS` reemplaza `%LOCALAPPDATA%\Pandex` (las pruebas la usan
 para no tocar nunca los datos reales).

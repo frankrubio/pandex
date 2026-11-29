@@ -132,12 +132,64 @@ def _subir(p):
     _flecha(p, (9.5, 13.5), (16, 7), (22.5, 13.5))
 
 
+def _ia(p):
+    estrella = QPainterPath(QPointF(14, 5.5))
+    estrella.quadTo(14, 15.5, 24, 15.5)
+    estrella.quadTo(14, 15.5, 14, 25.5)
+    estrella.quadTo(14, 15.5, 4, 15.5)
+    estrella.quadTo(14, 15.5, 14, 5.5)
+    p.drawPath(estrella)
+    p.drawLine(QPointF(24.5, 5.5), QPointF(24.5, 10.5))
+    p.drawLine(QPointF(22, 8), QPointF(27, 8))
+
+
+def _calendario(p):
+    p.drawRoundedRect(QRectF(5, 7, 22, 20), 4, 4)
+    p.drawLine(QPointF(11, 4.5), QPointF(11, 8.5))
+    p.drawLine(QPointF(21, 4.5), QPointF(21, 8.5))
+    p.drawLine(QPointF(5, 13), QPointF(27, 13))
+    p.drawRoundedRect(QRectF(10, 17, 4.5, 4.5), 1, 1)
+    p.drawLine(QPointF(18.5, 19.2), QPointF(22.5, 19.2))
+
+
+def _tienda(p):
+    p.drawRoundedRect(QRectF(6, 11.5, 20, 15), 3.5, 3.5)
+    p.drawArc(QRectF(11, 5.5, 10, 12), 0, 180 * 16)
+    p.drawLine(QPointF(11.5, 17), QPointF(20.5, 17))
+
+
+def _depa(p):
+    techo = QPainterPath(QPointF(4.5, 15.5))
+    techo.lineTo(16, 6)
+    techo.lineTo(27.5, 15.5)
+    p.drawPath(techo)
+    cuerpo = QPainterPath(QPointF(8, 13))
+    cuerpo.lineTo(8, 26)
+    cuerpo.lineTo(24, 26)
+    cuerpo.lineTo(24, 13)
+    p.drawPath(cuerpo)
+    p.drawRoundedRect(QRectF(13.5, 18.5, 5, 7.5), 1.5, 1.5)
+
+
+def _escudo(p):
+    ruta = QPainterPath(QPointF(16, 5))
+    ruta.lineTo(25, 8.5)
+    ruta.lineTo(25, 16)
+    ruta.quadTo(24.5, 23.5, 16, 27)
+    ruta.quadTo(7.5, 23.5, 7, 16)
+    ruta.lineTo(7, 8.5)
+    ruta.closeSubpath()
+    p.drawPath(ruta)
+    _flecha(p, (11.5, 16), (14.8, 19.3), (20.8, 13))
+
+
 DIBUJOS = {
     "sincronizar": _sincronizar, "documento": _documento, "hola": _hola,
     "engranaje": _engranaje, "lista": _lista, "recargar": _recargar,
     "descargar": _descargar, "mostrar": _ojo, "ocultar": _ocultar, "salir": _salir,
     "canvas": _canvas, "tarea": _tarea, "mas": _mas, "carpeta": _carpeta, "buscar": _buscar,
-    "subir": _subir,
+    "subir": _subir, "ia": _ia, "calendario": _calendario, "tienda": _tienda,
+    "depa": _depa, "escudo": _escudo,
 }
 
 

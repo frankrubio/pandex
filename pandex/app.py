@@ -27,12 +27,35 @@ from .programador import Programador
 from .rutas import RAIZ
 from .tareas import TaskContext
 from .ui import iconos, logo, personajes
-from .ui.actualizacion import DialogoActualizacion
-from .ui.actualizacion import _Hilo as HiloFondo
-from .ui.configuracion import DialogoConfiguracion
-from .ui.informe import DialogoInforme
 from .ui.mascota import Mascota
-from .ui.visor_registro import VisorRegistro
+
+DialogoActualizacion = None
+HiloFondo = None
+DialogoConfiguracion = None
+DialogoCodexPets = None
+DialogoInforme = None
+VisorRegistro = None
+
+_CLASES_UI = {
+    "DialogoActualizacion": (".ui.actualizacion", "DialogoActualizacion"),
+    "HiloFondo": (".ui.actualizacion", "_Hilo"),
+    "DialogoConfiguracion": (".ui.configuracion", "DialogoConfiguracion"),
+    "DialogoCodexPets": (".ui.configuracion", "DialogoCodexPets"),
+    "DialogoInforme": (".ui.informe", "DialogoInforme"),
+    "VisorRegistro": (".ui.visor_registro", "VisorRegistro"),
+}
+
+
+def _clase_ui(nombre):
+    """Carga una clase de UI bajo demanda, respetando mocks puestos en este módulo."""
+    actual = globals()[nombre]
+    if actual is not None:
+        return actual
+    modulo_rel, attr = _CLASES_UI[nombre]
+    import importlib
+
+    modulo = importlib.import_module(modulo_rel, __package__)
+    return getattr(modulo, attr)
 
 log = get_logger("pandex.app")
 
@@ -170,7 +193,7 @@ class PandexApp(QObject):
         """Linux: monta las cuentas de OneDrive conectadas (en segundo plano, sin esperar)."""
         if not onedrive.cuentas():
             return
-        self._hilo_onedrive = HiloFondo(lambda _aviso: onedrive.montar_todas())
+        self._hilo_onedrive = _clase_ui("HiloFondo")(lambda _aviso: onedrive.montar_todas())
         self._hilo_onedrive.listo.connect(
             lambda errores: errores and self.mascota.decir(
                 "No pude abrir tu OneDrive. " + errores[0], tipo="error", segundos=12))
@@ -293,6 +316,8 @@ class PandexApp(QObject):
             titulo.setFont(fuente)
             menu.addAction(titulo)
 
+        if self._nueva and not actualizar.es_mas_nueva(self._nueva.get("remota", ""), actualizar.version_local()):
+            self._nueva = None
         if self._nueva:
             nueva = accion(f"Actualizar a la versión {self._nueva['remota']}…", "descargar", self.actualizar_ya,
                            "Muestra qué trae y te pregunta antes de instalar. Tu configuración no se toca.")
@@ -321,7 +346,9 @@ class PandexApp(QObject):
             menu.addAction(vacio)
 
         configurables = [t for t in self.tareas
-                         if callable(getattr(t, "configurar", None)) and extras.disponible(t)
+                         if callable(getattr(t, "configurar", None))
+                         and getattr(t, "configurar_en_menu", True)
+                         and extras.disponible(t)
                          and plugins.visible(t, self.config.datos)]
         for tarea in configurables:
             texto = getattr(tarea, "configurar_texto", None) or f"Configurar «{tarea.nombre}»…"
@@ -330,6 +357,7 @@ class PandexApp(QObject):
         menu.addSeparator()
         seccion("Pandex")
         accion("Configuración…", "engranaje", self._abrir_configuracion)
+        accion("Descargar personajes (Codex Pets)…", "descargar", self.abrir_codex_pets)
         accion("Ver registro", "lista", self._abrir_registro)
         if programador:  # IU-19: a quien solo estudia no le sirve
             accion("Recargar tareas", "recargar", self._recargar_tareas)
@@ -347,6 +375,9 @@ class PandexApp(QObject):
         menu = self._construir_menu(self.mascota)
         # se libera al cerrarse: antes quedaba un QMenu huérfano por cada clic derecho
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        from .ui import tema
+
+        tema.animar_menu(menu)
         menu.popup(punto_global)
 
     # ---------- tareas ----------
@@ -412,7 +443,8 @@ class PandexApp(QObject):
         self.mascota.decir(resumen, tipo="exito" if ok else "error")
 
         if resultado.get("informe"):
-            dlg = DialogoInforme(self._nombre_de(task_id), resultado["informe"], resultado.get("carpeta"))
+            dlg = _clase_ui("DialogoInforme")(
+                self._nombre_de(task_id), resultado["informe"], resultado.get("carpeta"))
             self._dialogos.append(dlg)
             dlg.finished.connect(lambda _r, d=dlg: self._dialogos.remove(d))
             # modo «a la hora»: se cierra cuando ya leíste el resumen
@@ -421,7 +453,7 @@ class PandexApp(QObject):
             dlg.raise_()
             dlg.activateWindow()
 
-    def _recargar_tareas(self):
+    def _recargar_tareas(self, silencioso=False):
         extension_loader.sembrar_conectores(PLUGINS_PERSONALES)
         self.tareas = plugins.descubrir()
         personales = extension_loader.descubrir_personales(PLUGINS_PERSONALES)
@@ -430,14 +462,21 @@ class PandexApp(QObject):
         self.programador.montar(self.tareas)
         self._menu_bandeja = self._construir_menu(parent=None)
         self.bandeja.setContextMenu(self._menu_bandeja)
-        self.mascota.decir(f"Recargué: {len(self.tareas)} tarea(s).")
+        if not silencioso:
+            self.mascota.decir(f"Recargué: {len(self.tareas)} tarea(s).")
 
     # ---------- diálogos ----------
 
     def _abrir_configuracion(self):
         self._me_usan()
-        dlg = DialogoConfiguracion(self.config, self.tareas, al_buscar_actualizaciones=self.buscar_actualizaciones,
-                                   al_desinstalar=self._cerrar)
+        dlg = _clase_ui("DialogoConfiguracion")(
+            self.config,
+            self.tareas,
+            al_buscar_actualizaciones=self.buscar_actualizaciones,
+            al_desinstalar=self._cerrar,
+            al_cambiar_extensiones=lambda: self._recargar_tareas(silencioso=True),
+            al_configurar_tarea=self._configurar,
+        )
         if dlg.exec():
             self.mascota.recargar_apariencia()
             self.programador.montar(self.tareas)
@@ -457,7 +496,22 @@ class PandexApp(QObject):
             self.mascota.decir(f"No pude programar que me abra solo: {exc}", tipo="error", segundos=12)
 
     def _abrir_registro(self):
-        VisorRegistro().exec()
+        _clase_ui("VisorRegistro")().exec()
+
+    def abrir_codex_pets(self):
+        """Abre la galería directa de Codex Pets y aplica al instante el diseño elegido."""
+        self._me_usan()
+
+        def aplicar(ident):
+            self.config.mascota["personaje"] = ident
+            self.config.guardar()
+            self.mascota.recargar_apariencia()
+            self.aplicar_logo()
+            self.mascota.set_estado("feliz", 2.5)
+            self.mascota.decir("¡Hola! Ahora uso este diseño.", tipo="exito")
+
+        dlg = _clase_ui("DialogoCodexPets")(self.config, al_aplicar=aplicar)
+        dlg.exec()
 
     def tema_cambiado(self):
         """Windows pasó a claro/oscuro: el menú de la bandeja se rehace con los colores nuevos."""
@@ -468,12 +522,13 @@ class PandexApp(QObject):
     # ---------- actualizar ----------
 
     def buscar_actualizaciones(self):
-        abierto = next((d for d in self._dialogos if isinstance(d, DialogoActualizacion)), None)
+        clase = _clase_ui("DialogoActualizacion")
+        abierto = next((d for d in self._dialogos if isinstance(clase, type) and isinstance(d, clase)), None)
         if abierto:
             abierto.raise_()
             abierto.activateWindow()
             return
-        dlg = DialogoActualizacion(self.reiniciar)
+        dlg = clase(self.reiniciar)
         self._dialogos.append(dlg)
         dlg.finished.connect(lambda _r, d=dlg: self._dialogos.remove(d))
         dlg.show()
@@ -487,7 +542,7 @@ class PandexApp(QObject):
         ultima = float(self.config.datos.get("ultima_busqueda") or 0)
         if time.time() - ultima < 20 * 3600:
             return
-        self._hilo_busqueda = HiloFondo(lambda _aviso: actualizar.buscar())
+        self._hilo_busqueda = _clase_ui("HiloFondo")(lambda _aviso: actualizar.buscar())
         self._hilo_busqueda.listo.connect(self._al_revisar)
         self._hilo_busqueda.fallo.connect(lambda m: log.info("revisión de actualizaciones: %s", m))
         self._hilo_busqueda.start()
@@ -495,7 +550,7 @@ class PandexApp(QObject):
     def _al_revisar(self, info):
         self.config.datos["ultima_busqueda"] = time.time()
         self.config.guardar()
-        if not info.get("hay_nueva"):
+        if not info.get("hay_nueva") or not actualizar.es_mas_nueva(info.get("remota", ""), actualizar.version_local()):
             return
         self._nueva = info
         log.info("hay una versión nueva: %s", info["remota"])
@@ -516,17 +571,23 @@ class PandexApp(QObject):
 
     def actualizar_ya(self):
         """Abre la ventana con las novedades: nada se instala hasta pulsar «Actualizar ahora» (ACT-01)."""
+        if self._nueva and not actualizar.es_mas_nueva(self._nueva.get("remota", ""), actualizar.version_local()):
+            self._nueva = None
         if not self._nueva:
             self.buscar_actualizaciones()
             return
         if self.ejecutor.ocupado:
             self.mascota.decir("Termino lo que estoy haciendo y luego actualizo.")
             return
-        abierto = next((d for d in self._dialogos if isinstance(d, DialogoActualizacion)), None)
+        clase = _clase_ui("DialogoActualizacion")
+        abierto = next((d for d in self._dialogos if isinstance(clase, type) and isinstance(d, clase)), None)
         if abierto:
             abierto.raise_()
             return
-        dlg = DialogoActualizacion(self.reiniciar, info=self._nueva)
+        info = self._nueva
+        if info.get("local") != actualizar.version_local():
+            info = {**info, "local": actualizar.version_local()}
+        dlg = clase(self.reiniciar, info=info)
         self._dialogos.append(dlg)
         dlg.finished.connect(lambda _r, d=dlg: self._dialogos.remove(d))
         dlg.show()

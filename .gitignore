@@ -3,6 +3,8 @@
 config.json
 config.json.tmp
 config.json.antes-*
+credenciales.json
+credenciales.json.tmp
 logs/
 # Notas personales que no son parte del proyecto
 prompt-mascota-escritorio.md

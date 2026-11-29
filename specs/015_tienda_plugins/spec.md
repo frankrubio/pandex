@@ -1,4 +1,4 @@
-# 011 · Tienda de plugins y extensiones
+# 015 · Tienda de plugins y extensiones
 
 > Estado: aprobada · Prefijo: `PLG` · Principios: P1, P3, P4, P5, P8, P9, P10
 

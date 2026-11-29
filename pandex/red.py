@@ -10,6 +10,17 @@ Los programas que Pandex abre (tu navegador, rclone, pip) están en ``docs/priva
 from urllib.parse import urlsplit
 
 GITHUB = frozenset({"raw.githubusercontent.com", "codeload.github.com", "github.com", "api.github.com"})
+GOOGLE = frozenset({"accounts.google.com", "oauth2.googleapis.com", "www.googleapis.com"})
+CODEX_PETS = frozenset({"codex-pets.net"})
+PROVEEDORES_IA = frozenset({
+    "api.openai.com",
+    "api.anthropic.com",
+    "openrouter.ai",
+    "api.x.ai",
+    "generativelanguage.googleapis.com",
+    "api.groq.com",
+    "api.deepseek.com",
+})
 
 
 class ErrorRed(RuntimeError):
@@ -31,3 +42,20 @@ def exigir(url, permitidos, solo_https=True):
     if not destino or destino not in permitidos or (solo_https and not str(url).lower().startswith("https://")):
         raise ErrorRed(f"Pandex no se conecta a «{destino or url}»: no está en su lista (docs/privacidad.md).")
     return url
+
+
+def exigir_subdominio(url, sufijos, solo_https=True):
+    """Lanza ``ErrorRed`` si ``url`` no coincide con un dominio o subdominio permitido."""
+    destino = host(url)
+    if not destino or (solo_https and not str(url).lower().startswith("https://")):
+        raise ErrorRed(f"Pandex no se conecta a «{destino or url}»: no está en su lista (docs/privacidad.md).")
+    for sufijo in sufijos:
+        s = str(sufijo).strip().lower()
+        if not s or s == ".":
+            continue
+        if s.startswith("."):
+            if len(destino) > len(s) and destino.endswith(s):
+                return url
+        elif destino == s:
+            return url
+    raise ErrorRed(f"Pandex no se conecta a «{destino}»: no está en su lista (docs/privacidad.md).")

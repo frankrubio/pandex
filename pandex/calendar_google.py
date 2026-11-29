@@ -1,4 +1,4 @@
-"""Google Calendar: OAuth y operaciones con confirmación explícita."""
+"""Google Calendar: OAuth PKCE y operaciones con confirmación explícita."""
 
 import base64
 import hashlib
@@ -9,14 +9,81 @@ import threading
 import urllib.parse
 import urllib.request
 import webbrowser
+from datetime import date, datetime
+from pathlib import Path
 
-from . import credenciales
+from . import credenciales, horas, red, rutas
 
 REFRESH_KEY = "google.calendar.refresh"
+SECRET_KEY = "google.calendar.secret"
+_CLAVES_ESTADO = ("client_id", "calendar_id", "conectado")
 
 
 class PermisoRequerido(RuntimeError):
     pass
+
+
+def archivo_estado(carpeta=None):
+    """Ruta a ``estado.json`` para configuración no secreta de Google Calendar."""
+    return Path(carpeta or (rutas.PLUGINS_PERSONALES / "calendar_google")) / "estado.json"
+
+
+def leer_estado(carpeta=None):
+    """Lee configuración no secreta de Google Calendar desde ``estado.json``."""
+    ruta = archivo_estado(carpeta)
+    if not ruta.is_file():
+        return {}
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return datos if isinstance(datos, dict) else {}
+
+
+def guardar_estado(carpeta=None, **campos):
+    """Guarda solo configuración no secreta (``client_id``, ``calendar_id``, ``conectado``)."""
+    actual = leer_estado(carpeta)
+    estado = {k: actual[k] for k in _CLAVES_ESTADO if k in actual}
+    for clave, valor in campos.items():
+        if clave not in _CLAVES_ESTADO:
+            continue
+        if clave == "conectado":
+            estado[clave] = bool(valor)
+        elif isinstance(valor, str):
+            estado[clave] = valor.strip()
+        elif valor is not None:
+            estado[clave] = valor
+    if not estado.get("calendar_id"):
+        estado["calendar_id"] = "primary"
+    ruta = archivo_estado(carpeta)
+    rutas.carpeta_privada(ruta.parent)
+    ruta.write_text(json.dumps(estado, ensure_ascii=False, indent=2), encoding="utf-8")
+    rutas.privado(ruta)
+    return estado
+
+
+def leer_cliente_json(ruta):
+    """Lee el JSON de cliente OAuth que descarga Google Cloud («App de escritorio»).
+
+    Devuelve ``(client_id, client_secret)``. No guarda nada: el secreto va al almacén seguro
+    solo cuando la conexión termina bien (``conectar``).
+    """
+    try:
+        datos = json.loads(Path(ruta).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("El archivo no es un JSON válido de Google.") from exc
+    bloque = datos.get("installed") or datos.get("web") if isinstance(datos, dict) else None
+    if not isinstance(bloque, dict):
+        raise ValueError("El JSON no tiene credenciales OAuth («installed»).")
+    client_id = str(bloque.get("client_id") or "").strip()
+    if not client_id.endswith(".apps.googleusercontent.com"):
+        raise ValueError("El JSON no trae un ID de cliente de Google válido.")
+    return client_id, str(bloque.get("client_secret") or "").strip()
+
+
+def esta_conectado(carpeta=None):
+    """Indica si existen el refresh token en almacén seguro y ``client_id`` en estado."""
+    return bool(credenciales.leer(REFRESH_KEY) and leer_estado(carpeta).get("client_id"))
 
 
 def crear_evento(payload, autorizado=False):
@@ -35,13 +102,33 @@ def actualizar_evento(evento_id, payload, autorizado=False):
     return {"accion": "actualizar", "evento_id": evento_id, "payload": payload}
 
 
-def revocar():
+def revocar(carpeta=None):
+    """Borra credenciales locales y marca desconectado el estado si existe."""
     credenciales.borrar(REFRESH_KEY)
+    if credenciales.leer(SECRET_KEY):
+        credenciales.borrar(SECRET_KEY)
+    ruta = archivo_estado(carpeta)
+    if ruta.is_file():
+        guardar_estado(ruta.parent, conectado=False)
 
 
-def crear_evento_google(payload):
-    token = _access_token()
-    url = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+def _calendar_id(carpeta=None):
+    cid = leer_estado(carpeta).get("calendar_id")
+    if isinstance(cid, str) and cid.strip():
+        return cid.strip()
+    return "primary"
+
+
+def _pedir_json(solicitud):
+    with urllib.request.urlopen(solicitud, timeout=30) as respuesta:
+        return json.loads(respuesta.read().decode("utf-8"))
+
+
+def crear_evento_google(payload, carpeta=None):
+    """Crea un evento en Google Calendar validando el host remoto."""
+    token = _access_token(carpeta=carpeta)
+    cal_id = urllib.parse.quote(_calendar_id(carpeta), safe="")
+    url = red.exigir(f"https://www.googleapis.com/calendar/v3/calendars/{cal_id}/events", red.GOOGLE)
     cuerpo = json.dumps(payload).encode("utf-8")
     solicitud = urllib.request.Request(
         url,
@@ -49,13 +136,15 @@ def crear_evento_google(payload):
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(solicitud, timeout=30) as respuesta:
-        return json.loads(respuesta.read().decode("utf-8"))
+    return _pedir_json(solicitud)
 
 
-def actualizar_evento_google(evento_id, payload):
-    token = _access_token()
-    url = "https://www.googleapis.com/calendar/v3/calendars/" + "primary/events/" + urllib.parse.quote(evento_id)
+def actualizar_evento_google(evento_id, payload, carpeta=None):
+    """Actualiza un evento en Google Calendar validando el host remoto."""
+    token = _access_token(carpeta=carpeta)
+    cal_id = urllib.parse.quote(_calendar_id(carpeta), safe="")
+    ev_id = urllib.parse.quote(str(evento_id), safe="")
+    url = red.exigir(f"https://www.googleapis.com/calendar/v3/calendars/{cal_id}/events/{ev_id}", red.GOOGLE)
     cuerpo = json.dumps(payload).encode("utf-8")
     solicitud = urllib.request.Request(
         url,
@@ -63,8 +152,7 @@ def actualizar_evento_google(evento_id, payload):
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
         method="PATCH",
     )
-    with urllib.request.urlopen(solicitud, timeout=30) as respuesta:
-        return json.loads(respuesta.read().decode("utf-8"))
+    return _pedir_json(solicitud)
 
 
 def _parametros_pkce():
@@ -74,10 +162,12 @@ def _parametros_pkce():
     return verifier, challenge
 
 
-def conectar(client_id, timeout=300):
+def conectar(client_id, timeout=300, client_secret="", carpeta=None):
     """OAuth de escritorio con PKCE y localhost temporal."""
     if not isinstance(client_id, str) or not client_id.strip():
         raise ValueError("Escribe el ID de cliente OAuth de Google.")
+    cid = client_id.strip()
+    secreto = client_secret.strip() if isinstance(client_secret, str) else ""
     verifier, challenge = _parametros_pkce()
     estado = secrets.token_urlsafe(24)
     recibido = {}
@@ -104,7 +194,7 @@ def conectar(client_id, timeout=300):
     hilo.start()
     redirect = f"http://127.0.0.1:{puerto}/"
     consulta = urllib.parse.urlencode({
-        "client_id": client_id.strip(),
+        "client_id": cid,
         "redirect_uri": redirect,
         "response_type": "code",
         "scope": "https://www.googleapis.com/auth/calendar",
@@ -114,7 +204,8 @@ def conectar(client_id, timeout=300):
         "code_challenge_method": "S256",
         "state": estado,
     })
-    webbrowser.open("https://accounts.google.com/o/oauth2/v2/auth?" + consulta)
+    url_auth = red.exigir("https://accounts.google.com/o/oauth2/v2/auth?" + consulta, red.GOOGLE)
+    webbrowser.open(url_auth)
     terminado.wait(timeout)
     servidor.server_close()
     hilo.join(timeout=1)
@@ -127,15 +218,19 @@ def conectar(client_id, timeout=300):
     codigo = recibido.get("code")
     if not codigo:
         raise RuntimeError("Google no devolvió un código de autorización.")
-    cuerpo = urllib.parse.urlencode({
-        "client_id": client_id.strip(),
+    parametros_token = {
+        "client_id": cid,
         "code": codigo[0],
         "code_verifier": verifier,
         "grant_type": "authorization_code",
         "redirect_uri": redirect,
-    }).encode("ascii")
+    }
+    if secreto:
+        parametros_token["client_secret"] = secreto
+    url_token = red.exigir("https://oauth2.googleapis.com/token", red.GOOGLE)
+    cuerpo = urllib.parse.urlencode(parametros_token).encode("ascii")
     solicitud = urllib.request.Request(
-        "https://oauth2.googleapis.com/token",
+        url_token,
         data=cuerpo,
         headers={"Content-Type": "application/x-www-form-urlencoded"},
         method="POST",
@@ -149,39 +244,98 @@ def conectar(client_id, timeout=300):
     if not refresh:
         raise RuntimeError("Google no devolvió una credencial renovable.")
     credenciales.guardar(REFRESH_KEY, refresh)
+    if secreto:
+        credenciales.guardar(SECRET_KEY, secreto)
+    guardar_estado(carpeta, client_id=cid, conectado=True)
     return True
 
 
-def _access_token():
+def _access_token(client_id=None, carpeta=None):
     refresh = credenciales.leer(REFRESH_KEY)
     if not refresh:
         raise RuntimeError("Conecta Google Calendar antes de usarlo.")
-    cuerpo = urllib.parse.urlencode({
+    cid = (client_id or "").strip() or (leer_estado(carpeta).get("client_id") or "").strip()
+    if not cid:
+        raise RuntimeError("Falta el ID de cliente OAuth de Google. Vuelve a conectar Google Calendar.")
+    parametros = {
+        "client_id": cid,
         "grant_type": "refresh_token",
         "refresh_token": refresh,
-    }).encode("ascii")
+    }
+    secret = credenciales.leer(SECRET_KEY)
+    if secret:
+        parametros["client_secret"] = secret
+    url = red.exigir("https://oauth2.googleapis.com/token", red.GOOGLE)
+    cuerpo = urllib.parse.urlencode(parametros).encode("ascii")
     solicitud = urllib.request.Request(
-        "https://oauth2.googleapis.com/token",
+        url,
         data=cuerpo,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
         method="POST",
     )
-    with urllib.request.urlopen(solicitud, timeout=30) as respuesta:
-        data = json.loads(respuesta.read().decode("utf-8"))
+    data = _pedir_json(solicitud)
     token = data.get("access_token")
     if not token:
         raise RuntimeError("Google no renovó el acceso.")
     return token
 
 
-def consultar_eventos(desde=None, hasta=None):
-    token = _access_token()
-    parametros = {"calendarId": "primary", "singleEvents": "true", "orderBy": "startTime", "maxResults": "100"}
+def consultar_eventos(desde=None, hasta=None, carpeta=None):
+    """Consulta próximos eventos de Google Calendar validando el host remoto."""
+    token = _access_token(carpeta=carpeta)
+    cal_id = _calendar_id(carpeta)
+    parametros = {"calendarId": cal_id, "singleEvents": "true", "orderBy": "startTime", "maxResults": "100"}
     if desde:
         parametros["timeMin"] = desde
     if hasta:
         parametros["timeMax"] = hasta
-    url = "https://www.googleapis.com/calendar/v3/calendars/primary/events?" + urllib.parse.urlencode(parametros)
+    cal_ruta = urllib.parse.quote(cal_id, safe="")
+    url = red.exigir(
+        f"https://www.googleapis.com/calendar/v3/calendars/{cal_ruta}/events?" + urllib.parse.urlencode(parametros),
+        red.GOOGLE,
+    )
     solicitud = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
-    with urllib.request.urlopen(solicitud, timeout=30) as respuesta:
-        data = json.loads(respuesta.read().decode("utf-8"))
+    data = _pedir_json(solicitud)
     return data.get("items", [])
+
+
+def _formatear_rango(inicio, fin):
+    inicio_dt = (inicio or {}).get("dateTime")
+    if inicio_dt:
+        try:
+            dt_ini = datetime.fromisoformat(inicio_dt)
+        except ValueError:
+            return ""
+        texto = horas.fecha_hora(dt_ini)
+        fin_dt = (fin or {}).get("dateTime")
+        if fin_dt:
+            try:
+                dt_fin = datetime.fromisoformat(fin_dt)
+            except ValueError:
+                return texto
+            if dt_fin.date() == dt_ini.date():
+                return f"{texto} - {horas.de(dt_fin)}"
+            return f"{texto} - {horas.fecha_hora(dt_fin)}"
+        return texto
+    inicio_fecha = (inicio or {}).get("date")
+    if inicio_fecha:
+        try:
+            d_ini = date.fromisoformat(inicio_fecha)
+        except ValueError:
+            return ""
+        return f"{horas.fecha_larga(d_ini)}, todo el día"
+    return ""
+
+
+def formatear_eventos(eventos):
+    """Convierte eventos de Google Calendar a texto en español y formato 12 horas."""
+    if not eventos:
+        return "No hay eventos próximos."
+    lineas = []
+    for ev in eventos:
+        if not isinstance(ev, dict):
+            continue
+        titulo = (ev.get("summary") or "").strip() or "(Sin título)"
+        cuando = _formatear_rango(ev.get("start"), ev.get("end"))
+        lineas.append(f"- {titulo} ({cuando})" if cuando else f"- {titulo}")
+    return "\n".join(lineas) if lineas else "No hay eventos próximos."

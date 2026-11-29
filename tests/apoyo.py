@@ -120,16 +120,20 @@ class ConCarpetaTemporal(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="pandex-prueba-"))
         self._originales = (sincronizar.Canvas, sincronizar.sesion.iniciar_sesion,
                             sincronizar.TEMPORAL)
+        self.addCleanup(self._limpiar)
         sincronizar.Canvas = CanvasFalso
         sincronizar.sesion.iniciar_sesion = lambda *a, **k: ([], "ua")
         sincronizar.TEMPORAL = self.tmp / "_tmp"
 
-    def tearDown(self):
+    def _limpiar(self):
         (sincronizar.Canvas, sincronizar.sesion.iniciar_sesion,
          sincronizar.TEMPORAL) = self._originales
         shutil.rmtree(self.tmp, ignore_errors=True)
         historial = sincronizar.Historial().ruta
         historial.unlink(missing_ok=True)  # el historial vive en la carpeta de datos de prueba
+
+    def tearDown(self):
+        pass
 
     def sincronizar(self, params, entrada=None):
         CanvasFalso.contar_cero()

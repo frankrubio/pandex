@@ -722,7 +722,7 @@ class PaginaListo(QWizardPage):
             h, m = e.horario.split()[1], e.horario.split()[0]
             lineas.append(f"<b>Revisión automática:</b> todos los días a las {horas.hora(h, m)}")
         lineas.append("<br>Al terminar empiezo la primera sincronización. Puedes volver a este "
-                      "asistente cuando quieras: clic derecho → Configurar Canvas.")
+                      "asistente cuando quieras: Configuración → Tareas → Configurar Canvas.")
         self.resumen.setText("<br>".join(lineas))
 
 
@@ -829,5 +829,5 @@ class AsistenteCanvas(QWizard):
         texto = f"Moví {len(hechos)} archivo(s) a su lugar."
         if saltados:
             texto += f"\n{len(saltados)} se quedaron donde estaban (el destino se ocupó)."
-        texto += "\n\nSi algo no te gusta: clic derecho → Configurar Canvas → Deshacer."
+        texto += "\n\nSi algo no te gusta: Configuración → Tareas → Configurar Canvas → Deshacer."
         QMessageBox.information(self, "Carpeta ordenada", texto)

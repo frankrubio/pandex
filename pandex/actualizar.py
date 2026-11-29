@@ -158,7 +158,15 @@ def _publicada():
     """La última versión publicada, o None si el repositorio aún no publicó ninguna (ACT-02)."""
     import json
 
-    respuesta = _abrir(URL_PUBLICADA, si_falta=True)
+    try:
+        respuesta = _abrir(URL_PUBLICADA, si_falta=True)
+    except ErrorActualizacion as exc:
+        codigo = getattr(exc.__cause__, "code", None)
+        mensaje = str(exc).lower()
+        if codigo in (403, 429) or "403" in mensaje or "429" in mensaje or "esperar" in mensaje:
+            log.info("API de GitHub limitada; consulto main: %s", exc)
+            return None
+        raise
     if respuesta is None:
         return None
     with respuesta:

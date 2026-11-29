@@ -1,8 +1,9 @@
 """El aspecto de Pandex: colores, tipografía y una sola hoja de estilos para toda la app.
 
-Base neutra y cálida (marfil de día, grafito de noche) con el azul del panda como
-acento. Sigue el modo claro/oscuro del sistema. Todo se calcula una vez: no hay
-nada animándose en segundo plano.
+Estilo tipo ChatGPT: neutros limpios (blanco y grises en claro; #212121 en oscuro), botón
+principal negro (blanco en oscuro), botones y filtros en píldora, menús flotantes muy
+redondeados y entradas suaves, con contraste WCAG AA (>= 4.5:1). Sigue el modo claro/oscuro del sistema. Todo se calcula
+una vez: no hay nada animándose en segundo plano.
 """
 
 import sys
@@ -12,46 +13,46 @@ from PyQt6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, Qt
 from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPalette
 
 CLARO = {
-    "fondo": "#FAF9F5",
+    "fondo": "#FFFFFF",
     "superficie": "#FFFFFF",
-    "superficie_2": "#F0EEE6",
-    "borde": "#E3DFD3",
-    "borde_fuerte": "#CFC9B8",
-    "texto": "#1F1E1D",
-    "texto_suave": "#6B675E",
-    "acento": "#3B6EA8",
-    "acento_hover": "#2F5C8F",
-    "acento_suave": "#E3ECF6",
+    "superficie_2": "#F4F4F4",
+    "borde": "#E5E5E5",
+    "borde_fuerte": "#D0D0D0",
+    "texto": "#0D0D0D",
+    "texto_suave": "#5D5D5D",
+    "acento": "#0D0D0D",
+    "acento_hover": "#2F2F2F",
+    "acento_suave": "#ECECEC",
     "sobre_acento": "#FFFFFF",
-    "terracota": "#D97757",
-    "exito": "#2F8F5B",
-    "aviso": "#B45309",
-    "error": "#B91C1C",
+    "terracota": "#B44D2C",
+    "exito": "#0B7A5A",
+    "aviso": "#A14B08",
+    "error": "#C2261C",
     "sombra": "#000000",
 }
 
 OSCURO = {
-    "fondo": "#1F1E1D",
-    "superficie": "#2A2927",
-    "superficie_2": "#343330",
-    "borde": "#3D3B37",
-    "borde_fuerte": "#55524C",
-    "texto": "#F2F0E9",
-    "texto_suave": "#A8A398",
-    "acento": "#7FA7D6",
-    "acento_hover": "#9BBCE2",
-    "acento_suave": "#2C3A4A",
-    "sobre_acento": "#14202E",
-    "terracota": "#E08B6D",
-    "exito": "#5FBF8A",
-    "aviso": "#F0A35E",
-    "error": "#F07A7A",
+    "fondo": "#212121",
+    "superficie": "#2A2A2A",
+    "superficie_2": "#303030",
+    "borde": "#3A3A3A",
+    "borde_fuerte": "#4E4E4E",
+    "texto": "#ECECEC",
+    "texto_suave": "#B4B4B4",
+    "acento": "#ECECEC",
+    "acento_hover": "#FFFFFF",
+    "acento_suave": "#3A3A3A",
+    "sobre_acento": "#0D0D0D",
+    "terracota": "#E6957A",
+    "exito": "#4CD9A0",
+    "aviso": "#F2AA61",
+    "error": "#F28080",
     "sombra": "#000000",
 }
 
 FUENTE = "Segoe UI Variable Text"
 FUENTE_RESPALDO = "Segoe UI"
-FUENTE_TITULO = "Georgia"  # serif editorial para los títulos
+FUENTE_TITULO = "Segoe UI Variable Display"
 FUENTE_MONO = "Cascadia Mono"
 
 _oscuro = None
@@ -85,7 +86,7 @@ def hex_(nombre):
 
 def fuente(puntos=10, peso=QFont.Weight.Normal):
     f = QFont(FUENTE)
-    f.setFamilies([FUENTE, FUENTE_RESPALDO, "Noto Sans", "DejaVu Sans"])
+    f.setFamilies([FUENTE, FUENTE_RESPALDO, "Inter", "Noto Sans", "Ubuntu", "DejaVu Sans"])
     f.setPointSizeF(puntos)
     f.setWeight(peso)
     return f
@@ -93,8 +94,9 @@ def fuente(puntos=10, peso=QFont.Weight.Normal):
 
 def fuente_titulo(puntos=15):
     f = QFont(FUENTE_TITULO)
-    f.setFamilies([FUENTE_TITULO, "Cambria", "Noto Serif", "DejaVu Serif"])
+    f.setFamilies([FUENTE_TITULO, "Inter", FUENTE_RESPALDO, "Noto Sans", "DejaVu Sans"])
     f.setPointSizeF(puntos)
+    f.setWeight(QFont.Weight.DemiBold)
     return f
 
 
@@ -113,12 +115,76 @@ def hoja_de_estilos(c=None):
 QWidget {{ color: {c['texto']}; font-size: 10pt; }}
 QDialog, QWizard, QWizardPage, QMainWindow {{ background: {c['fondo']}; }}
 QLabel {{ background: transparent; }}
-QLabel[rol="titulo"] {{ font-family: "{FUENTE_TITULO}", "Cambria", serif; font-size: 17pt; }}
+QLabel[rol="titulo"] {{
+    font-family: "{FUENTE_TITULO}", "Inter", "Segoe UI", "Noto Sans", sans-serif;
+    font-size: 16.5pt; font-weight: 700;
+}}
+QLabel[rol="hero"] {{
+    font-family: "{FUENTE_TITULO}", "Inter", "Segoe UI", "Noto Sans", sans-serif;
+    font-size: 19pt; font-weight: 600;
+}}
 QLabel[rol="subtitulo"], QLabel[rol="suave"] {{ color: {c['texto_suave']}; }}
 QLabel[rol="seccion"] {{ color: {c['texto_suave']}; font-size: 8.5pt; font-weight: 600; }}
+QLabel[rol="nota"] {{ color: {c['texto_suave']}; font-size: 8.5pt; }}
+QLabel[rol="exito"] {{ color: {c['exito']}; }}
+QLabel[rol="error"] {{ color: {c['error']}; }}
+QLabel[rol="aviso"] {{ color: {c['aviso']}; }}
+
+QLabel[rol="chip"] {{
+    background: {c['superficie_2']}; color: {c['texto_suave']};
+    border: 1px solid {c['borde']}; border-radius: 11px;
+    padding: 2px 9px; font-size: 8.5pt; font-weight: 600;
+}}
+QLabel[rol="estado_ok"] {{
+    background: {c['acento_suave']}; color: {c['exito']};
+    border: 1px solid {c['borde']}; border-radius: 10px;
+    padding: 2px 10px; font-size: 8.5pt; font-weight: 600;
+}}
+QLabel[rol="estado_off"] {{
+    background: {c['superficie_2']}; color: {c['texto_suave']};
+    border: 1px solid {c['borde']}; border-radius: 10px;
+    padding: 2px 10px; font-size: 8.5pt; font-weight: 600;
+}}
+QLabel[rol="codigo"], QPlainTextEdit[rol="codigo"] {{
+    font-family: "{FUENTE_MONO}", "Consolas", "DejaVu Sans Mono", monospace;
+    font-size: 9pt;
+    background: {c['superficie_2']}; color: {c['texto']};
+    border: 1px solid {c['borde']}; border-radius: 8px;
+    padding: 3px 8px;
+}}
+QLabel[rol="miniatura"] {{
+    background: {c['superficie_2']}; color: {c['texto_suave']};
+    border: 1px solid {c['borde']}; border-radius: 14px;
+    padding: 6px;
+}}
+
+QWidget#lateral {{ background: {c['superficie_2']}; }}
+QFrame#separador {{ background: {c['borde']}; }}
+QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}
 
 QFrame[rol="tarjeta"], QGroupBox {{
-    background: {c['superficie']}; border: 1px solid {c['borde']}; border-radius: 12px;
+    background: {c['superficie']}; border: 1px solid {c['borde']}; border-radius: 16px;
+}}
+QFrame[rol="tarjeta"]:hover {{
+    border-color: {c['borde_fuerte']};
+}}
+QFrame[rol="compositor"] {{
+    background: {c['superficie_2']}; border: 1px solid {c['borde_fuerte']}; border-radius: 22px;
+}}
+QFrame[rol="compositor"]:hover {{
+    border-color: {c['texto_suave']};
+}}
+QFrame[rol="burbuja_usuario"] {{
+    background: {c['superficie_2']}; border: none; border-radius: 18px;
+}}
+QFrame[rol="burbuja_ia"] {{
+    background: transparent; border: none;
+}}
+QFrame[rol="fila_checklist"] {{
+    background: transparent; border: 1px solid transparent; border-radius: 12px;
+}}
+QFrame[rol="fila_checklist"]:hover {{
+    background: {c['superficie_2']}; border-color: {c['borde']};
 }}
 QGroupBox {{ margin-top: 22px; padding: 14px 12px 10px 12px; font-weight: 600; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 4px; top: 0px; padding: 0 4px;
@@ -126,11 +192,12 @@ QGroupBox::title {{ subcontrol-origin: margin; left: 4px; top: 0px; padding: 0 4
 
 QPushButton {{
     background: {c['superficie']}; color: {c['texto']};
-    border: 1px solid {c['borde_fuerte']}; border-radius: 8px; padding: 6px 18px; min-height: 20px;
+    border: 1px solid {c['borde_fuerte']}; border-radius: 18px; padding: 7px 18px; min-height: 20px;
+    font-weight: 500;
 }}
 QPushButton:hover {{ background: {c['superficie_2']}; }}
-QPushButton:pressed {{ background: {c['borde']}; }}
-QPushButton:focus {{ border-color: {c['acento']}; }}
+QPushButton:pressed {{ background: {c['acento_suave']}; }}
+QPushButton:focus {{ border-color: {c['texto_suave']}; }}
 QPushButton:disabled {{ color: {c['texto_suave']}; border-color: {c['borde']}; }}
 /* solo el botón marcado a propósito es el principal (no el que tiene el foco), y sin
    negrita: un cambio de grosor haría que el texto no quepa en el ancho calculado */
@@ -142,15 +209,62 @@ QPushButton[rol="primario"]:focus {{ border-color: {c['texto']}; }}
 QPushButton[rol="primario"]:disabled {{ background: {c['borde']}; border-color: {c['borde']};
     color: {c['texto_suave']}; }}
 
+QPushButton[rol="filtro"] {{
+    background: transparent; color: {c['texto_suave']};
+    border: 1px solid {c['borde']}; border-radius: 16px;
+    padding: 5px 14px; min-height: 18px; font-size: 9pt;
+}}
+QPushButton[rol="filtro"]:hover {{
+    background: {c['superficie_2']}; color: {c['texto']};
+}}
+QPushButton[rol="filtro"]:checked, QPushButton[rol="filtro"][checked="true"] {{
+    background: {c['acento_suave']}; color: {c['texto']};
+    border-color: {c['acento_suave']}; font-weight: 600;
+}}
+QPushButton[rol="sutil"] {{
+    background: transparent; color: {c['texto_suave']};
+    border: none; border-radius: 12px; padding: 5px 10px; min-height: 18px;
+}}
+QPushButton[rol="sutil"]:hover {{
+    background: {c['superficie_2']}; color: {c['texto']};
+}}
+QPushButton[rol="sugerencia"] {{
+    background: {c['superficie']}; color: {c['texto']};
+    border: 1px solid {c['borde']}; border-radius: 16px;
+    padding: 8px 14px; min-height: 20px; font-size: 9.5pt; text-align: left;
+}}
+QPushButton[rol="sugerencia"]:hover {{
+    background: {c['superficie_2']}; border-color: {c['borde_fuerte']};
+}}
+QPushButton[rol="enviar"] {{
+    background: {c['acento']}; color: {c['sobre_acento']};
+    border: none; border-radius: 17px;
+    min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
+    padding: 0px; font-size: 13pt; font-weight: 700;
+}}
+QPushButton[rol="enviar"]:hover {{
+    background: {c['acento_hover']};
+}}
+QPushButton[rol="enviar"]:disabled {{
+    background: {c['borde']}; color: {c['texto_suave']};
+}}
+
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QTimeEdit, QPlainTextEdit, QTextEdit {{
-    background: {c['superficie']}; border: 1px solid {c['borde_fuerte']}; border-radius: 8px;
-    padding: 5px 8px; selection-background-color: {c['acento']}; selection-color: {c['sobre_acento']};
+    background: {c['superficie_2']}; border: 1px solid {c['borde']}; border-radius: 14px;
+    padding: 7px 12px; selection-background-color: {c['acento']}; selection-color: {c['sobre_acento']};
 }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QTimeEdit:focus,
-QPlainTextEdit:focus, QTextEdit:focus {{ border: 1px solid {c['acento']}; }}
+QPlainTextEdit:focus, QTextEdit:focus {{ border: 1px solid {c['borde_fuerte']}; background: {c['superficie']}; }}
+QPlainTextEdit[rol="compositor_texto"], QPlainTextEdit[rol="compositor_texto"]:focus {{
+    background: transparent; border: none; border-radius: 0px; padding: 6px 4px;
+}}
+QTextBrowser[rol="guia"] {{
+    background: {c['superficie']}; border: 1px solid {c['borde']}; border-radius: 16px;
+    padding: 14px 18px;
+}}
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox QAbstractItemView {{ background: {c['superficie']}; border: 1px solid {c['borde']};
-    border-radius: 8px; selection-background-color: {c['acento_suave']}; selection-color: {c['texto']}; }}
+    border-radius: 14px; padding: 6px; selection-background-color: {c['acento_suave']}; selection-color: {c['texto']}; }}
 
 QCheckBox, QRadioButton {{ spacing: 8px; background: transparent; }}
 QCheckBox::indicator, QRadioButton::indicator {{
@@ -164,6 +278,16 @@ QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
     background: {c['acento']}; border-color: {c['acento']};
 }}
 QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {c['acento']}; }}
+QCheckBox[rol="checklist"] {{ spacing: 12px; font-size: 10.5pt; }}
+QCheckBox[rol="checklist"]::indicator {{
+    width: 20px; height: 20px; border-radius: 10px;
+    border: 1.5px solid {c['borde_fuerte']}; background: {c['superficie']};
+}}
+QCheckBox[rol="checklist"]::indicator:checked {{
+    background: {c['acento']}; border-color: {c['acento']};
+    image: url("{(_UI / ('check-oscuro.svg' if c is OSCURO else 'check.svg')).as_posix()}");
+}}
+QCheckBox[rol="checklist"]::indicator:hover {{ border-color: {c['acento']}; }}
 
 QSlider::groove:horizontal {{ height: 4px; background: {c['borde']}; border-radius: 2px; }}
 QSlider::sub-page:horizontal {{ background: {c['acento']}; border-radius: 2px; }}
@@ -171,18 +295,18 @@ QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-
     background: {c['superficie']}; border: 2px solid {c['acento']}; }}
 
 QListWidget, QTreeWidget, QTableWidget {{
-    background: {c['superficie']}; border: 1px solid {c['borde']}; border-radius: 10px;
+    background: {c['superficie']}; border: 1px solid {c['borde']}; border-radius: 12px;
     alternate-background-color: {c['superficie_2']}; gridline-color: {c['borde']};
 }}
-QListWidget::item, QTreeWidget::item {{ padding: 4px 6px; border-radius: 6px; }}
+QListWidget::item, QTreeWidget::item {{ padding: 5px 8px; border-radius: 7px; }}
 QListWidget::item:selected, QTreeWidget::item:selected, QTableWidget::item:selected {{
     background: {c['acento_suave']}; color: {c['texto']};
 }}
 QListWidget#navegacion {{ background: transparent; border: none; }}
-QListWidget#navegacion::item {{ padding: 8px 12px; margin: 1px 0; border-radius: 8px; }}
-QListWidget#navegacion::item:hover {{ background: {c['superficie_2']}; }}
-QListWidget#navegacion::item:selected {{ background: {c['superficie']}; color: {c['acento']};
-    font-weight: 600; border: 1px solid {c['borde']}; }}
+QListWidget#navegacion::item {{ padding: 9px 12px; margin: 1px 0; border-radius: 10px; }}
+QListWidget#navegacion::item:hover {{ background: {c['acento_suave']}; }}
+QListWidget#navegacion::item:selected {{ background: {c['acento_suave']}; color: {c['texto']};
+    font-weight: 600; border: none; }}
 QHeaderView::section {{ background: {c['superficie_2']}; border: none;
     border-bottom: 1px solid {c['borde']}; padding: 5px 8px; font-weight: 600; }}
 
@@ -197,9 +321,9 @@ QScrollBar::handle:hover {{ background: {c['texto_suave']}; }}
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{
     background: none; border: none; width: 0; height: 0; }}
 
-QMenu {{ background: {c['superficie']}; border: 1px solid {c['borde']}; border-radius: 10px;
+QMenu {{ background: {c['superficie']}; border: 1px solid {c['borde']}; border-radius: 16px;
     padding: 6px; }}
-QMenu::item {{ padding: 7px 28px 7px 12px; border-radius: 6px; background: transparent; }}
+QMenu::item {{ padding: 8px 28px 8px 12px; border-radius: 10px; background: transparent; }}
 QMenu::item:selected {{ background: {c['acento_suave']}; color: {c['texto']}; }}
 QMenu::item:disabled {{ color: {c['texto_suave']}; }}
 QMenu::icon {{ padding-left: 10px; }}
@@ -207,11 +331,12 @@ QMenu::separator {{ height: 1px; background: {c['borde']}; margin: 5px 8px; }}
 QMenu::section {{ color: {c['texto_suave']}; font-size: 8.5pt; font-weight: 600;
     padding: 6px 12px 3px 12px; background: transparent; }}
 
-QToolTip {{ background: {c['texto']}; color: {c['fondo']}; border: none; border-radius: 6px;
-    padding: 5px 8px; }}
-QTabWidget::pane {{ border: 1px solid {c['borde']}; border-radius: 10px; background: {c['superficie']}; }}
+QToolTip {{ background: {c['texto']}; color: {c['fondo']}; border: none; border-radius: 8px;
+    padding: 5px 9px; font-weight: 500; }}
+QTabWidget::pane {{ border: 1px solid {c['borde']}; border-radius: 12px; background: {c['superficie']}; }}
 QTabBar::tab {{ padding: 6px 14px; border: none; color: {c['texto_suave']}; }}
-QTabBar::tab:selected {{ color: {c['acento']}; border-bottom: 2px solid {c['acento']}; }}
+QTabBar::tab {{ border-radius: 14px; margin: 2px; }}
+QTabBar::tab:selected {{ color: {c['texto']}; background: {c['acento_suave']}; }}
 """
 
 
@@ -315,11 +440,55 @@ def animar_entrada(ventana, desplazamiento=10, ms=170):
         mover.start()
 
 
+def animar_cambio_pagina(widget, ms=130):
+    """Transición rápida de opacidad (130 ms, OutCubic) reutilizando el efecto en la página."""
+    if widget is None:
+        return
+    from PyQt6.QtWidgets import QGraphicsOpacityEffect
+
+    efecto = getattr(widget, "_pandex_efecto_opacidad", None)
+    if efecto is None:
+        efecto = QGraphicsOpacityEffect(widget)
+        widget.setGraphicsEffect(efecto)
+        widget._pandex_efecto_opacidad = efecto
+    anim = getattr(widget, "_pandex_anim_pagina", None)
+    if anim is None:
+        anim = QPropertyAnimation(efecto, b"opacity", widget)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        widget._pandex_anim_pagina = anim
+    anim.stop()
+    efecto.setOpacity(0.0)
+    anim.setDuration(ms)
+    anim.setStartValue(0.0)
+    anim.setEndValue(1.0)
+    anim.start()
+
+
+def animar_menu(menu, ms=120):
+    """Menú flotante que aparece con un fundido corto (como los menús de ChatGPT). Una vez, sin timers."""
+    if menu is None:
+        return
+    try:
+        menu.setWindowOpacity(0.0)
+    except Exception:
+        return
+    anim = _animacion(menu, b"windowOpacity", "_pandex_fundido_menu")
+    anim.setDuration(ms)
+    anim.setStartValue(0.0)
+    anim.setEndValue(1.0)
+    anim.start()
+
+
+def poner_rol(widget, rol):
+    """Asigna una propiedad ``rol`` y reaplica la hoja de estilos de ese widget."""
+    widget.setProperty("rol", rol)
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
 def marcar_primario(boton):
     """El botón principal de una ventana. Vale aunque el botón ya esté a la vista."""
-    boton.setProperty("rol", "primario")
-    boton.style().unpolish(boton)
-    boton.style().polish(boton)
+    poner_rol(boton, "primario")
 
 
 def preparar_dialogo(dialogo):

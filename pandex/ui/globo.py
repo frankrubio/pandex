@@ -16,7 +16,7 @@ ANCHO_MIN = 120
 MARGEN = 12          # relleno interior
 SOMBRA = 8           # espacio alrededor para la sombra
 COLA = 8
-RADIO = 12
+RADIO = 14
 BARRA = 3            # barra de progreso
 
 TIPOS = ("info", "exito", "error", "progreso")
@@ -160,14 +160,17 @@ class Globo(QWidget):
 
         # sombra suave: unas pocas capas translúcidas (solo se pinta al cambiar el texto)
         painter.setPen(Qt.PenStyle.NoPen)
-        alfa = 26 if tema.es_oscuro() else 9
+        alfa = 22 if tema.es_oscuro() else 8
+        sombra = QColor(c["sombra"])
+        sombra.setAlpha(alfa)
         for i in range(4):
-            painter.setBrush(QColor(0, 0, 0, alfa))
+            painter.setBrush(sombra)
             capa = QPainterPath()
             capa.addRoundedRect(cuerpo.adjusted(-4 + i, -2 + i, 4 - i, 5 - i), RADIO + 4 - i, RADIO + 4 - i)
             painter.drawPath(capa)
 
-        painter.setPen(QPen(QColor(c["borde"]), 1))
+        borde = c["borde_fuerte"] if tema.es_oscuro() else c["borde"]
+        painter.setPen(QPen(QColor(borde), 1.15))
         painter.setBrush(QBrush(QColor(c["superficie"])))
         painter.drawPath(forma)
 

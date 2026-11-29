@@ -194,12 +194,12 @@ Ejemplo escrito a mano:
 | *«No pude descargar lo que … necesita para Pandex»* | La primera vez, Selenium baja un componente de 3 a 15 MB para manejar tu navegador. Revisa tu internet y reintenta. |
 | *«Ya hay una ventana de Firefox abierta por Pandex»* | Quedó abierta de un intento anterior: ciérrala y reintenta. En Chrome y Edge, Pandex abre Canvas en esa misma ventana. Si lo que quedó abierto es un navegador **sin ventana** (por ejemplo, Pandex se cerró de golpe), Pandex lo cierra solo y sigue. |
 | *«Ya estoy entrando a Canvas en otra tarea»* | Otra tarea de Pandex está iniciando sesión con el mismo navegador. Espera a que termine. |
-| *"No reconocí ninguno de tus cursos"* | Empezó otro ciclo: **Configurar Canvas…** |
+| *"No reconocí ninguno de tus cursos"* | Empezó otro ciclo: Configuración → Tareas → **Configurar Canvas…** |
 | Una semana o `Lab` queda vacía | Pandex solo ve los módulos **publicados** para alumnos. |
 | *"🔒 aún sin abrir en Canvas"* | El ítem tiene fecha de apertura futura; se baja solo cuando se abra. |
 | Google dice *«No se ha podido iniciar sesión»* o *«software de pruebas automatizadas»* | Pasaba en Chrome y Edge cuando Pandex controlaba la ventana de inicio de sesión. Desde la 2.6.0 esa ventana es normal: inicia sesión y **ciérrala** cuando veas tu Canvas. Si lo ves en una versión anterior, actualiza. |
 | *"No encuentro tu carpeta de cursos"* | La renombraste o la moviste: Configuración → Sincronizar Canvas → **Reconectar carpeta de cursos…** y elige la carpeta. No mueve ni borra nada. |
-| No me gustó cómo ordenó mi carpeta | **Configurar Canvas… → Deshacer el último reordenamiento.** |
+| No me gustó cómo ordenó mi carpeta | Configuración → Tareas → **Configurar Canvas… → Deshacer el último reordenamiento.** |
 | Quiero empezar de cero | Borra `config.json` (y, si quieres, `%LOCALAPPDATA%\Pandex`) y abre Pandex. |
 
 ## Límites conocidos

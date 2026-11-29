@@ -124,6 +124,39 @@ class Red(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(red.ErrorRed):
                 red.exigir(url, red.GITHUB)
 
+    def test_subdominios_y_listas_nuevas(self):
+        from pandex import red
+
+        self.assertIn("accounts.google.com", red.GOOGLE)
+        self.assertIn("api.openai.com", red.PROVEEDORES_IA)
+        self.assertIn("api.deepseek.com", red.PROVEEDORES_IA)
+        sufijos = (".supabase.co", ".vercel.app", "exacto.ejemplo.com")
+        for url in ("https://abc.supabase.co/rest/v1", "https://mi-app.vercel.app/", "https://exacto.ejemplo.com/a"):
+            with self.subTest(ok=url):
+                self.assertEqual(red.exigir_subdominio(url, sufijos), url)
+        for url in ("https://supabase.co.evil.com/x", "https://evilsupabase.co/x", "https://.supabase.co/x",
+                    "https://sub.exacto.ejemplo.com/x", "http://abc.supabase.co/x",
+                    "https://usuario@abc.supabase.co/x", "file:///etc/passwd"):
+            with self.subTest(malo=url), self.assertRaises(red.ErrorRed):
+                red.exigir_subdominio(url, sufijos)
+
+    def test_codex_pets_en_lista_permitida(self):
+        from pandex import red
+
+        self.assertEqual(red.CODEX_PETS, frozenset({"codex-pets.net"}))
+        self.assertEqual(
+            red.exigir("https://codex-pets.net/api/pets?sort=popular", red.CODEX_PETS),
+            "https://codex-pets.net/api/pets?sort=popular",
+        )
+        for url in (
+            "http://codex-pets.net/api/pets",
+            "https://evil.codex-pets.net/api/pets",
+            "https://codex-pets.net.evil.com/api/pets",
+            "https://otro.com/api/pets",
+        ):
+            with self.subTest(malo=url), self.assertRaises(red.ErrorRed):
+                red.exigir(url, red.CODEX_PETS)
+
 
 @unittest.skipIf(rutas.WINDOWS, "los permisos 0600/0700 son de Linux")
 class Permisos(unittest.TestCase):

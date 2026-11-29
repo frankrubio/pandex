@@ -87,7 +87,7 @@ Pandex revisa una vez al día mientras está abierto. Si hay una versión nueva,
 Clic derecho → **Buscar actualizaciones…** → **Volver a la versión anterior…**. Si la versión nueva no llega a abrir, Pandex vuelve solo y te lo dice al abrir. Nada se borra: lo que trajo la versión nueva queda apartado en la carpeta de datos (`respaldos/`).
 
 **Empezó el ciclo nuevo y no aparecen mis cursos.**
-Clic derecho → **Configurar Canvas…** y vuelve a marcar tus cursos. La lista anterior se guarda en una copia.
+Configuración → Tareas → **Configurar Canvas…** y vuelve a marcar tus cursos. La lista anterior se guarda en una copia.
 
 **¿Puedo moverlo a otra carpeta?**
 Mejor no, porque el acceso directo apunta a la carpeta original. Si ya lo moviste, ejecuta otra vez el instalador desde la carpeta nueva (`instalar.bat` en Windows, `./instalar.sh` en Linux): rehace el acceso directo para esa carpeta.
@@ -130,8 +130,8 @@ Tu sesión de Canvas y tu historial están aparte (`%LOCALAPPDATA%\Pandex` o
 | *"Cerraste el navegador antes de terminar de iniciar sesión"* o *"Se acabó el tiempo…"* | Se cerró la ventana del login, o pasaron 5 minutos. | En el asistente, pulsa **Reintentar**. Si fue al sincronizar, vuelve a pulsar **Sincronizar Canvas**. |
 | *"No encontré Chrome"* (u otro navegador) | Elegiste un navegador que no está instalado. | En Configuración → Tareas → Sincronizar Canvas, elige «El que uso siempre» u otro navegador. |
 | *"No hay conexión: no pude llegar a Canvas"* | Sin internet, o el wifi de la universidad pide iniciar sesión. | Revisa que Canvas abra en tu navegador y vuelve a intentarlo. |
-| *"No reconocí ninguno de tus cursos en Canvas"* | Empezó otro ciclo y tus cursos cambiaron. | Clic derecho → **Configurar Canvas…** |
-| *"No encuentro tu carpeta de cursos"* | Moviste, renombraste o borraste esa carpeta, o OneDrive no terminó de sincronizar. | Devuélvela a su lugar, o elige otra en **Configurar Canvas…** |
+| *"No reconocí ninguno de tus cursos en Canvas"* | Empezó otro ciclo y tus cursos cambiaron. | Configuración → Tareas → **Configurar Canvas…** |
+| *"No encuentro tu carpeta de cursos"* | Moviste, renombraste o borraste esa carpeta, o OneDrive no terminó de sincronizar. | Devuélvela a su lugar, o elige otra en Configuración → Tareas → **Configurar Canvas…** |
 | *"N aún sin abrir en Canvas"* (🔒) | El docente programó esos archivos para más adelante. | Nada: Pandex los baja solo cuando se abran. |
 | *"N no se pudieron bajar"* | Un archivo dio error (internet, archivo dañado en Canvas). | Vuelve a sincronizar. Si se repite, mira el motivo en **Ver registro**. |
 | Al convertir: *"La conversión se cerró de golpe"* | Un archivo muy pesado o dañado. | Conviértelo solo, o déjalo fuera. El motivo está en **Ver registro**. |

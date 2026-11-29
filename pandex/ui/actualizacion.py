@@ -134,9 +134,9 @@ class DialogoActualizacion(QDialog):
     def _al_buscar(self, info):
         self._info = info
         self.barra.hide()
-        if not info["hay_nueva"]:
+        if not info.get("hay_nueva") or not actualizar.es_mas_nueva(info.get("remota", ""), info.get("local", "")):
             self.titulo.setText("Estás al día")
-            self.detalle.setText(f"Tienes la versión más reciente ({info['local']}).")
+            self.detalle.setText(f"Tienes la versión más reciente ({info.get('local', actualizar.version_local())}).")
             return
         self.titulo.setText(f"Pandex {info['remota']} está disponible")
         como = ("con git (tu carpeta es un clon)" if actualizar.modo() == "git"

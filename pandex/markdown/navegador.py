@@ -188,8 +188,7 @@ class Navegador(QDialog):
 
         ayuda = QLabel("Doble clic o Enter: abrir o marcar · Espacio: marcar · Retroceso: subir · "
                        "Ctrl+F: buscar · en gris: lo que no es material de estudio")
-        ayuda.setProperty("rol", "suave")
-        ayuda.setStyleSheet("font-size: 8pt;")
+        ayuda.setProperty("rol", "nota")
 
         cuerpo = QVBoxLayout(self)
         cuerpo.addLayout(barra)

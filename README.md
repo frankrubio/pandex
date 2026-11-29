@@ -6,8 +6,9 @@
 
 <p align="center">
   <b>Rusty, un panda rojo en tu escritorio</b>, baja el material de tus cursos de <b>Canvas</b>,
-  lo ordena por semanas y convierte tus PDFs y diapositivas a <b>Markdown</b>.<br>
-  Gratis, en tu PC y sin IA.
+  lo ordena por semanas, convierte tus PDFs y diapositivas a <b>Markdown</b> y se conecta opcionalmente
+  con <b>Google Calendar</b>, <b>IA</b> y personajes de <b>Codex Pets</b>.<br>
+  Gratis, liviano y todo en tu PC.
 </p>
 
 <p align="center">
@@ -128,9 +129,9 @@ paso? Lee [la guía de la primera vez](docs/ayuda.md#qué-vas-a-ver-la-primera-v
   convertiste.
 - **Clic derecho → Comprimir carpeta**: crea un `.zip` listo para subir a un drive y, si
   tienes Ghostscript, aligera los PDF. Tus archivos originales no se tocan.
-- **Clic derecho → Configuración**: personaje (Rusty, BMO, Robot… o **el tuyo**, desde una
-  imagen o un GIF), logo de la app, tamaño, horario automático, arrancar con Windows y crear
-  el acceso directo.
+- **Clic derecho → Delegar a una IA**: abre un chat rápido estilo ChatGPT Desktop conectado a tu herramienta local (`opencode`, `antigravity`, `claude`, `codex`, `gemini`, `ollama`) o API compatible ([ver guía de IA](docs/guia-ia.md)).
+- **Clic derecho → Descargar personajes (Codex Pets)…**: explora y descarga sprites de `codex-pets.net` directo en Pandex sin abrir el navegador.
+- **Clic derecho → Configuración**: apariencia, horarios, **Configurar Canvas…** (en *Tareas*), **Conexiones** ([guía de Google Calendar](docs/guia-google-calendar.md) e [IA](docs/guia-ia.md)) y **Extensiones** (tienda segura de plugins con permisos y SHA-256).
 - **Clic** sobre Rusty para saludarlo. **Arrástralo** para moverlo.
 
 <p align="center">
@@ -168,15 +169,20 @@ En **Configuración → Comportamiento**:
 | Windows bloquea un archivo al abrirlo | Te faltó el paso 3. En PowerShell: `Get-ChildItem "ruta\de\pandex" -Recurse \| Unblock-File`. No desactives el *Control de aplicaciones inteligente*. |
 | *"No encontré Chrome"* (u otro navegador) | En Configuración → Tareas → Sincronizar Canvas, elige «El que uso siempre» u otro navegador. |
 | Perdí el acceso directo | Windows: doble clic en **`Pandex.pyw`**, dentro de la carpeta. Linux: en la Terminal, `~/pandex/.venv/bin/python ~/pandex/main.py`. Luego, en Pandex: Configuración → Comportamiento → **Crear en el Escritorio**. |
-| Empezó otro ciclo | Clic derecho → **Configurar Canvas…** |
+| Empezó otro ciclo | Configuración → Tareas → **Configurar Canvas…** |
 | *"🔒 aún sin abrir en Canvas"* | El docente lo programó para más adelante; Pandex lo baja solo cuando se abra. |
 | Algo no se bajó o no sé por qué | Clic derecho → **Ver registro**: cada decisión dice el motivo. |
 
 **Más dudas y errores frecuentes** (con lo que significa cada mensaje de Rusty): [docs/ayuda.md](docs/ayuda.md).
 
-**Tu privacidad:** todo pasa en tu PC. Pandex solo habla con tu Canvas y, cuando se lo pides,
-con GitHub para actualizarse. Sin servidores, sin telemetría y sin IA en la nube. Qué guarda y
-dónde: [docs/privacidad.md](docs/privacidad.md).
+**Tu privacidad:** todo pasa en tu PC. Pandex solo se conecta con tu Canvas, con GitHub al
+buscar actualizaciones, y con Google Calendar, Codex Pets o tu proveedor de IA únicamente cuando tú
+lo activas. Sin servidores propios ni telemetría. Qué guarda y dónde:
+[docs/privacidad.md](docs/privacidad.md).
+
+**Guías paso a paso:** [Google Calendar](docs/guia-google-calendar.md) ·
+[Conectar una IA](docs/guia-ia.md) · [Crear plugins](docs/crear-plugins.md) ·
+[Ayuda y errores frecuentes](docs/ayuda.md).
 
 ---
 

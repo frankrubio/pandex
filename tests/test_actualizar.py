@@ -289,6 +289,46 @@ class Confirmar(unittest.TestCase):
         self.assertFalse(dialogo.call_args.kwargs.get("aplicar_ya", False), "sin confirmar no instala")
         aplicar.assert_not_called()
 
+    def test_aviso_obsoleto_se_limpia(self):
+        import os
+        from unittest import mock
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+
+        from pandex import app as modulo
+        from pandex.config import Config
+
+        QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            app = mock.MagicMock()
+            app._nueva = {"local": "1.0.0", "remota": actualizar.version_local(), "hay_nueva": True}
+            app._dialogos = []
+            app.ejecutor.ocupado = False
+            app.config = Config(Path(tmp) / "config.json", copia=None)
+            app.tareas = []
+            menu = modulo.PandexApp._construir_menu(app, None)
+            self.assertIsNone(app._nueva)
+            self.assertFalse(any("Actualizar a la versión" in a.text() for a in menu.actions()))
+
+            app._nueva = {"local": "1.0.0", "remota": "0.1.0", "hay_nueva": True}
+            modulo.PandexApp.actualizar_ya(app)
+            self.assertIsNone(app._nueva)
+            app.buscar_actualizaciones.assert_called_once()
+
+    def test_app_no_importa_modulos_pesados_al_cargar(self):
+        import subprocess
+        import sys
+
+        codigo = (
+            "import json, sys, pandex.app\n"
+            "pesados = ('keyring', 'requests', 'selenium', 'PIL', 'cryptography', 'markitdown',\n"
+            "           'pandex.ui.configuracion', 'pandex.ui.actualizacion', 'pandex.ia', 'pandex.calendar_google')\n"
+            "print(json.dumps([m for m in pesados if m in sys.modules]))\n"
+        )
+        salida = subprocess.check_output([sys.executable, "-c", codigo], text=True).strip()
+        self.assertEqual(json.loads(salida), [])
+
 
 class Publicadas(_ConRaiz):
     """ACT-02: la versión publicada, con su SHA-256."""
@@ -318,6 +358,25 @@ class Publicadas(_ConRaiz):
         with mock.patch.object(actualizar, "_abrir", abrir):
             info = actualizar.buscar()
         self.assertEqual(info["remota"], "9.0.0")
+        self.assertNotIn("etiqueta", info)
+
+    def test_limite_de_api_github_usa_main(self):
+        import urllib.error
+        from unittest import mock
+
+        abrir, _pedidos = _red_falsa({actualizar.URL_VERSION: b'__version__ = "9.0.0"\n',
+                                     actualizar.URL_NOVEDADES: b"## 9.0.0\n\n- algo\n"})
+
+        def abrir_con_limite(url, timeout=10, si_falta=False):
+            if url == API:
+                exc = urllib.error.HTTPError(url, 403, "rate limit", {}, None)
+                raise actualizar.ErrorActualizacion(actualizar._explicar(exc)) from exc
+            return abrir(url, timeout=timeout, si_falta=si_falta)
+
+        with mock.patch.object(actualizar, "_abrir", abrir_con_limite):
+            info = actualizar.buscar()
+        self.assertEqual(info["remota"], "9.0.0")
+        self.assertTrue(info["hay_nueva"])
         self.assertNotIn("etiqueta", info)
 
     def test_con_su_sha256_se_aplica(self):

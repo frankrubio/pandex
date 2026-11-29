@@ -57,6 +57,11 @@ class Menu(unittest.TestCase):
         textos = self._textos(self._app())
         self.assertEqual(textos[textos.index("TAREAS") + 1], "Sincronizar Canvas")
 
+    def test_configurar_canvas_no_aparece_en_menu(self):
+        """Configurar Canvas vive en Configuración → Tareas, no en el menú rápido."""
+        textos = self._textos(self._app())
+        self.assertNotIn("Configurar Canvas…", textos)
+
     def test_orden_por_atributo(self):
         """IU-18: ``orden`` menor va antes; sin él, 100, y el resto por nombre de archivo."""
         carpeta = self.tmp / "tasks"

@@ -3,8 +3,8 @@
 import re
 import shutil
 
-from PyQt6.QtCore import QLocale, QSize, Qt, QTime, QUrl, QThread, pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QPainter
+from PyQt6.QtCore import QLocale, QSize, Qt, QThread, QTime, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -31,7 +31,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .. import __version__, accesos, calendar_google, credenciales, extras, ia, personaje_nuevo, plugins, rutas
+from .. import __version__, accesos, calendar_google, codex_pets, credenciales, extras, ia, personaje_nuevo, plugins, rutas
 from ..tareas import visible
 from . import iconos, logo, personajes, tema
 
@@ -73,9 +73,17 @@ class TrabajadorConexion(QThread):
         try:
             resultado = self.funcion(*self.args)
             if isinstance(resultado, list):
-                texto = f"Encontré {len(resultado)} evento(s)."
+                if resultado and isinstance(resultado[0], dict) and "summary" in resultado[0]:
+                    texto = f"Sincronizado(s) {len(resultado)} evento(s)."
+                else:
+                    texto = f"Encontré {len(resultado)} evento(s)."
             elif isinstance(resultado, dict):
-                texto = resultado.get("summary") or "Operación completada."
+                if "ok" in resultado and not resultado["ok"]:
+                    self.terminado.emit(False, resultado.get("error") or "No pude completar la consulta.")
+                    return
+                texto = resultado.get("summary") or resultado.get("resumen") or "Operación completada."
+            elif isinstance(resultado, str) and resultado.strip():
+                texto = resultado
             else:
                 texto = "Conexión completada."
             self.terminado.emit(True, texto)
@@ -172,27 +180,469 @@ def _titulo(texto, subtitulo=None):
     return caja
 
 
+_TIPOS_CODEX = {
+    "person": "Persona",
+    "animal": "Animal",
+    "creature": "Criatura",
+    "object": "Objeto",
+}
+
+
+class _TrabajadorCodex(QThread):
+    listo = pyqtSignal(int, object)
+    fallo = pyqtSignal(int, str)
+
+    def __init__(self, seq, funcion, *args):
+        super().__init__()
+        self.seq = seq
+        self.funcion = funcion
+        self.args = args
+
+    def run(self):
+        try:
+            self.listo.emit(self.seq, self.funcion(*self.args))
+        except Exception as exc:
+            self.fallo.emit(self.seq, str(exc))
+
+
+class DialogoCodexPets(QDialog):
+    """Galería directa de Codex Pets: búsqueda, filtros, vista previa e instalación sin navegador."""
+
+    def __init__(self, config, al_aplicar=None, parent=None, cargar_al_abrir=True):
+        super().__init__(parent)
+        self.config = config
+        self._al_aplicar = al_aplicar
+        self._hilos = set()
+        self._cerrando = False
+        self._busqueda_seq = 0
+        self._mini_seq = 0
+        self._pagina = 1
+        self._page_size = 24
+        self._total = 0
+        self._filtro_kind = "all"
+        self._pet_actual = None
+
+        self.setWindowTitle("Galería de Codex Pets")
+        self.resize(790, 560)
+
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(20, 18, 20, 16)
+        raiz.setSpacing(12)
+
+        cabecera = QHBoxLayout()
+        cabecera.setSpacing(10)
+        cabecera.addLayout(_titulo("Codex Pets", "Explora mascotas de codex-pets.net e instálalas directo en Pandex."), 1)
+        self.estado_fuente = QLabel("Cargando catálogo…")
+        self.estado_fuente.setProperty("rol", "chip")
+        cabecera.addWidget(self.estado_fuente, 0, Qt.AlignmentFlag.AlignTop)
+        raiz.addLayout(cabecera)
+
+        barra = QHBoxLayout()
+        barra.setSpacing(8)
+        self.buscar = QLineEdit()
+        self.buscar.setPlaceholderText("Buscar mascota por nombre, id o estilo…")
+        self.buscar.setClearButtonEnabled(True)
+        self.buscar_btn = QPushButton(iconos.icono("buscar"), "Buscar")
+        self.buscar_btn.setAutoDefault(False)
+        self.orden = QComboBox()
+        self.orden.addItem("Populares", "popular")
+        self.orden.addItem("Recientes", "new")
+        barra.addWidget(self.buscar, 1)
+        barra.addWidget(self.buscar_btn)
+        barra.addWidget(self.orden)
+        raiz.addLayout(barra)
+
+        filtros_fila = QHBoxLayout()
+        filtros_fila.setSpacing(6)
+        self.filtros = {}
+        for clave, etiqueta in (
+            ("all", "Todos"),
+            ("person", "Personas"),
+            ("animal", "Animales"),
+            ("creature", "Criaturas"),
+            ("object", "Objetos"),
+        ):
+            btn = QPushButton(etiqueta)
+            btn.setProperty("rol", "filtro")
+            btn.setCheckable(True)
+            btn.setChecked(clave == "all")
+            btn.setAutoDefault(False)
+            btn.clicked.connect(lambda _c=False, k=clave: self._seleccionar_filtro(k))
+            self.filtros[clave] = btn
+            filtros_fila.addWidget(btn)
+        filtros_fila.addStretch()
+        raiz.addLayout(filtros_fila)
+
+        cuerpo = QHBoxLayout()
+        cuerpo.setSpacing(12)
+
+        izquierda = QVBoxLayout()
+        izquierda.setSpacing(8)
+        self.lista = QListWidget()
+        self.lista.setMinimumWidth(260)
+        izquierda.addWidget(self.lista, 1)
+
+        paginacion = QHBoxLayout()
+        paginacion.setSpacing(6)
+        self.pag_anterior = QPushButton("Anterior")
+        self.pag_anterior.setAutoDefault(False)
+        self.pag_anterior.setEnabled(False)
+        self.pag_info = QLabel("Página 1")
+        self.pag_info.setProperty("rol", "suave")
+        self.pag_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.pag_siguiente = QPushButton("Siguiente")
+        self.pag_siguiente.setAutoDefault(False)
+        self.pag_siguiente.setEnabled(False)
+        paginacion.addWidget(self.pag_anterior)
+        paginacion.addWidget(self.pag_info, 1)
+        paginacion.addWidget(self.pag_siguiente)
+        izquierda.addLayout(paginacion)
+        cuerpo.addLayout(izquierda, 2)
+
+        detalle = _tarjeta()
+        detalle_caja = QVBoxLayout(detalle)
+        detalle_caja.setContentsMargins(16, 16, 16, 14)
+        detalle_caja.setSpacing(10)
+
+        encabezado_det = QHBoxLayout()
+        encabezado_det.setSpacing(14)
+        self.miniatura = QLabel("Sin vista previa")
+        self.miniatura.setProperty("rol", "miniatura")
+        self.miniatura.setFixedSize(128, 128)
+        self.miniatura.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.miniatura.setWordWrap(True)
+        encabezado_det.addWidget(self.miniatura, 0, Qt.AlignmentFlag.AlignTop)
+
+        meta = QVBoxLayout()
+        meta.setSpacing(6)
+        self.detalle_nombre = QLabel("Elige una mascota")
+        self.detalle_nombre.setProperty("rol", "titulo")
+        self.detalle_nombre.setWordWrap(True)
+        meta.addWidget(self.detalle_nombre)
+
+        chips = QHBoxLayout()
+        chips.setSpacing(6)
+        self.detalle_tipo = QLabel("Diseño")
+        self.detalle_tipo.setProperty("rol", "chip")
+        self.detalle_id = QLabel("")
+        self.detalle_id.setProperty("rol", "codigo")
+        self.detalle_id.hide()
+        chips.addWidget(self.detalle_tipo)
+        chips.addWidget(self.detalle_id)
+        chips.addStretch()
+        meta.addLayout(chips)
+        meta.addStretch()
+        encabezado_det.addLayout(meta, 1)
+        detalle_caja.addLayout(encabezado_det)
+
+        self.detalle_desc = QLabel("Selecciona una mascota de la lista para ver su descripción e instalarla.")
+        self.detalle_desc.setProperty("rol", "suave")
+        self.detalle_desc.setWordWrap(True)
+        detalle_caja.addWidget(self.detalle_desc)
+        detalle_caja.addStretch()
+
+        self.estado_lbl = QLabel("")
+        self.estado_lbl.setProperty("rol", "suave")
+        self.estado_lbl.setWordWrap(True)
+        detalle_caja.addWidget(self.estado_lbl)
+
+        acciones = QHBoxLayout()
+        acciones.setSpacing(8)
+        acciones.addStretch()
+        self.cerrar_btn = QPushButton("Cerrar")
+        self.cerrar_btn.setAutoDefault(False)
+        self.instalar_btn = QPushButton(iconos.icono("descargar"), "Descargar y usar")
+        self.instalar_btn.setProperty("rol", "primario")
+        self.instalar_btn.setAutoDefault(False)
+        self.instalar_btn.setEnabled(False)
+        acciones.addWidget(self.cerrar_btn)
+        acciones.addWidget(self.instalar_btn)
+        detalle_caja.addLayout(acciones)
+
+        cuerpo.addWidget(detalle, 3)
+        raiz.addLayout(cuerpo, 1)
+
+        self.buscar.returnPressed.connect(lambda: self._cargar_catalogo(1))
+        self.buscar.textChanged.connect(self._al_cambiar_busqueda)
+        self.buscar_btn.clicked.connect(lambda: self._cargar_catalogo(1))
+        self.orden.currentIndexChanged.connect(lambda _i: self._cargar_catalogo(1))
+        self.pag_anterior.clicked.connect(lambda: self._cargar_catalogo(max(1, self._pagina - 1)))
+        self.pag_siguiente.clicked.connect(lambda: self._cargar_catalogo(self._pagina + 1))
+        self.lista.currentItemChanged.connect(self._al_seleccionar)
+        self.cerrar_btn.clicked.connect(self.reject)
+        self.instalar_btn.clicked.connect(self._descargar_y_usar)
+
+        if cargar_al_abrir:
+            self._cargar_catalogo(1)
+
+    def showEvent(self, evento):
+        super().showEvent(evento)
+        tema.preparar_dialogo(self)
+
+    def _esperar_hilos(self):
+        self._cerrando = True
+        for hilo in list(self._hilos):
+            if hilo.isRunning():
+                hilo.wait(2000)
+
+    def done(self, resultado):
+        self._esperar_hilos()
+        super().done(resultado)
+
+    def closeEvent(self, evento):
+        self._esperar_hilos()
+        super().closeEvent(evento)
+
+    def _lanzar(self, fn, *args, al_terminar=None, al_fallar=None, seq=0):
+        hilo = _TrabajadorCodex(seq, fn, *args)
+        self._hilos.add(hilo)
+        if callable(al_terminar):
+            hilo.listo.connect(al_terminar)
+        if callable(al_fallar):
+            hilo.fallo.connect(al_fallar)
+        hilo.finished.connect(lambda h=hilo: (self._hilos.discard(h), h.deleteLater()))
+        hilo.start()
+        return hilo
+
+    def _seleccionar_filtro(self, kind):
+        self._filtro_kind = kind
+        for clave, btn in self.filtros.items():
+            btn.setChecked(clave == kind)
+        self._cargar_catalogo(1)
+
+    def _al_cambiar_busqueda(self, texto):
+        if not texto.strip():
+            self._cargar_catalogo(1)
+            return
+        self._filtrar_lista_local(texto)
+
+    def _filtrar_lista_local(self, texto):
+        q = texto.strip().lower()
+        for i in range(self.lista.count()):
+            item = self.lista.item(i)
+            pet = item.data(Qt.ItemDataRole.UserRole)
+            if not pet:
+                continue
+            buscable = " ".join([
+                str(pet.get("id", "")),
+                str(pet.get("displayName", "")),
+                str(pet.get("description", "")),
+                str(pet.get("kind", "")),
+            ]).lower()
+            item.setHidden(bool(q) and q not in buscable)
+
+    @staticmethod
+    def _ya_instalado(pet):
+        catalogo = personajes.catalogo()
+        pid = str(pet.get("id") or "")
+        ident_guion = pid.replace("-", "_").lower()
+        ident_nombre = personaje_nuevo.id_para(str(pet.get("displayName") or pid), set())
+        return pid in catalogo or ident_guion in catalogo or ident_nombre in catalogo
+
+    @staticmethod
+    def _etiqueta_lista(pet, instalado):
+        tipo_es = _TIPOS_CODEX.get(pet.get("kind"), str(pet.get("kind") or "Diseño"))
+        nombre = str(pet.get("displayName") or pet.get("id") or "Mascota")
+        return f"{nombre} · {tipo_es}" + (" (instalado)" if instalado else "")
+
+    def _cargar_catalogo(self, pagina=None):
+        if pagina is not None:
+            self._pagina = max(1, int(pagina))
+        self._busqueda_seq += 1
+        seq = self._busqueda_seq
+        tema.poner_rol(self.estado_fuente, "chip")
+        self.estado_fuente.setText("Cargando catálogo…")
+        self._lanzar(
+            codex_pets.buscar_catalogo,
+            self.buscar.text().strip(),
+            self._filtro_kind,
+            self.orden.currentData() or "popular",
+            self._pagina,
+            self._page_size,
+            seq=seq,
+            al_terminar=self._al_cargar_catalogo,
+            al_fallar=self._al_fallar_catalogo,
+        )
+
+    def _al_cargar_catalogo(self, seq, res):
+        if self._cerrando or seq != self._busqueda_seq:
+            return
+        mascotas = list((res or {}).get("pets") or [])
+        self._total = int((res or {}).get("total", len(mascotas)))
+        en_linea = bool((res or {}).get("en_linea", False))
+        if en_linea:
+            tema.poner_rol(self.estado_fuente, "estado_ok")
+            self.estado_fuente.setText(f"En línea · {self._total} diseños")
+        else:
+            tema.poner_rol(self.estado_fuente, "chip")
+            self.estado_fuente.setText(f"Catálogo destacado · {self._total} diseños")
+
+        prev_id = (self._pet_actual or {}).get("id")
+        self.lista.clear()
+        if not mascotas:
+            vacio = QListWidgetItem("No encontré mascotas con ese filtro.")
+            vacio.setData(Qt.ItemDataRole.UserRole, None)
+            vacio.setFlags(vacio.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+            self.lista.addItem(vacio)
+            self._al_seleccionar(None, None)
+        else:
+            fila = 0
+            for idx, pet in enumerate(mascotas):
+                item = QListWidgetItem(self._etiqueta_lista(pet, self._ya_instalado(pet)))
+                item.setData(Qt.ItemDataRole.UserRole, pet)
+                self.lista.addItem(item)
+                if prev_id and pet.get("id") == prev_id:
+                    fila = idx
+            self.lista.setCurrentRow(fila)
+
+        total_paginas = max(1, (self._total + self._page_size - 1) // self._page_size)
+        self.pag_info.setText(f"Página {self._pagina} de {total_paginas}")
+        self.pag_anterior.setEnabled(self._pagina > 1)
+        self.pag_siguiente.setEnabled(self._pagina * self._page_size < self._total)
+
+    def _al_fallar_catalogo(self, seq, msg):
+        if self._cerrando or seq != self._busqueda_seq:
+            return
+        tema.poner_rol(self.estado_fuente, "estado_off")
+        self.estado_fuente.setText("Sin conexión")
+        tema.poner_rol(self.estado_lbl, "error")
+        self.estado_lbl.setText(f"No pude consultar Codex Pets: {msg}")
+
+    def _al_seleccionar(self, item, _anterior):
+        pet = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        self._pet_actual = pet
+        if not pet:
+            self.detalle_nombre.setText("Elige una mascota")
+            self.detalle_tipo.setText("Diseño")
+            self.detalle_id.hide()
+            self.detalle_desc.setText("Selecciona una mascota de la lista para ver su descripción e instalarla.")
+            self.miniatura.setPixmap(QPixmap())
+            self.miniatura.setText("Sin vista previa")
+            self.instalar_btn.setEnabled(False)
+            return
+
+        self.detalle_nombre.setText(str(pet.get("displayName") or pet.get("id") or "Mascota"))
+        self.detalle_tipo.setText(_TIPOS_CODEX.get(pet.get("kind"), str(pet.get("kind") or "Diseño")))
+        self.detalle_id.setText(str(pet.get("id") or ""))
+        self.detalle_id.setVisible(bool(pet.get("id")))
+        self.detalle_desc.setText(str(pet.get("description") or "Sin descripción."))
+        self.instalar_btn.setEnabled(True)
+        tema.poner_rol(self.estado_lbl, "suave")
+        self.estado_lbl.setText("Listo para descargar e instalar." if not self._ya_instalado(pet) else "Ya está instalado en Pandex.")
+
+        self._mini_seq += 1
+        seq = self._mini_seq
+        ruta_cache = codex_pets.cache_miniaturas() / f"{codex_pets._pet_id_seguro(pet)}.webp"
+        if ruta_cache.is_file() and ruta_cache.stat().st_size > 0:
+            self._mostrar_miniatura(seq, ruta_cache)
+            return
+        self.miniatura.setPixmap(QPixmap())
+        self.miniatura.setText("Cargando vista…")
+        self._lanzar(
+            codex_pets.descargar_miniatura,
+            pet,
+            seq=seq,
+            al_terminar=self._mostrar_miniatura,
+            al_fallar=lambda _s, _m: None,
+        )
+
+    def _mostrar_miniatura(self, seq, ruta):
+        if self._cerrando or seq != self._mini_seq:
+            return
+        if ruta is None:
+            self.miniatura.setPixmap(QPixmap())
+            self.miniatura.setText("Sin vista previa")
+            return
+        pix = QPixmap(str(ruta))
+        if pix.isNull():
+            self.miniatura.setPixmap(QPixmap())
+            self.miniatura.setText("Sin vista previa")
+            return
+        escalado = pix.scaled(
+            114,
+            114,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        self.miniatura.setText("")
+        self.miniatura.setPixmap(escalado)
+
+    def _descargar_y_usar(self):
+        pet = self._pet_actual
+        if not pet:
+            return
+        self.instalar_btn.setEnabled(False)
+        tema.poner_rol(self.estado_lbl, "suave")
+        self.estado_lbl.setText("Descargando e instalando…")
+        self._lanzar(
+            codex_pets.descargar_e_instalar,
+            pet,
+            seq=0,
+            al_terminar=self._al_instalar_exito,
+            al_fallar=self._al_instalar_error,
+        )
+
+    def _refrescar_etiquetas_lista(self):
+        for i in range(self.lista.count()):
+            item = self.lista.item(i)
+            pet = item.data(Qt.ItemDataRole.UserRole)
+            if pet:
+                item.setText(self._etiqueta_lista(pet, self._ya_instalado(pet)))
+
+    def _al_instalar_exito(self, _seq, hecho):
+        if self._cerrando:
+            return
+        self.instalar_btn.setEnabled(True)
+        nombre = (self._pet_actual or {}).get("displayName") or hecho.ident
+        tema.poner_rol(self.estado_lbl, "exito")
+        if hecho.ya_estaba:
+            self.estado_lbl.setText(f"✓ Ya tenías «{nombre}» como «{hecho.ident}»: quedó elegido.")
+        else:
+            self.estado_lbl.setText(f"✓ «{nombre}» descargado y listo para usar.")
+        self._refrescar_etiquetas_lista()
+        if callable(self._al_aplicar):
+            self._al_aplicar(hecho.ident)
+
+    def _al_instalar_error(self, _seq, msg):
+        if self._cerrando:
+            return
+        self.instalar_btn.setEnabled(True)
+        tema.poner_rol(self.estado_lbl, "error")
+        self.estado_lbl.setText(msg)
+
+
 class DialogoConfiguracion(QDialog):
-    def __init__(self, config, tareas, parent=None, al_buscar_actualizaciones=None, al_desinstalar=None):
+    def __init__(
+        self,
+        config,
+        tareas,
+        parent=None,
+        al_buscar_actualizaciones=None,
+        al_desinstalar=None,
+        al_cambiar_extensiones=None,
+        al_configurar_tarea=None,
+    ):
         super().__init__(parent)
         self.config = config
         self.tareas = [t for t in tareas if visible(t, config.datos)]  # IU-19: el ejemplo, solo para quien programa
         self._al_buscar = al_buscar_actualizaciones
         self._al_desinstalar = al_desinstalar
+        self._al_cambiar_extensiones = al_cambiar_extensiones
+        self._al_configurar_tarea = al_configurar_tarea
         self.setWindowTitle("Configuración de Pandex")
-        self.resize(720, 560)
+        self.resize(780, 600)
 
         self.navegacion = QListWidget()
         self.navegacion.setObjectName("navegacion")
-        self.navegacion.setFixedWidth(180)
+        self.navegacion.setFixedWidth(185)
         self.navegacion.setIconSize(QSize(16, 16))
         self.paginas = QStackedWidget()
         paginas = [
             ("Apariencia", "mostrar", self._pagina_apariencia()),
             ("Comportamiento", "engranaje", self._pagina_comportamiento()),
             ("Tareas", "tarea", self._pagina_tareas()),
-            ("Conexiones", "tarea", self._pagina_conexiones()),
-            ("Extensiones", "tarea", self._pagina_extensiones()),
+            ("Conexiones", "ia", self._pagina_conexiones()),
+            ("Extensiones", "tienda", self._pagina_extensiones()),
             ("Acerca de", "hola", self._pagina_acerca()),
         ]
         if not rutas.WINDOWS:  # en Windows ya lo hace la app de OneDrive
@@ -202,8 +652,9 @@ class DialogoConfiguracion(QDialog):
         for nombre, icono, pagina in paginas:
             QListWidgetItem(iconos.icono(icono), nombre, self.navegacion)
             self.paginas.addWidget(pagina)
-        self.navegacion.currentRowChanged.connect(self.paginas.setCurrentIndex)
         self.navegacion.setCurrentRow(0)
+        self.paginas.setCurrentIndex(0)
+        self.navegacion.currentRowChanged.connect(self._cambiar_pagina)
 
         lateral = QVBoxLayout()
         lateral.setContentsMargins(14, 18, 8, 14)
@@ -232,19 +683,23 @@ class DialogoConfiguracion(QDialog):
         derecha.addLayout(botones)
 
         separador = QFrame()
+        separador.setObjectName("separador")
         separador.setFixedWidth(1)
-        separador.setStyleSheet(f"background: {tema.hex_('borde')};")
 
         raiz = QHBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.setSpacing(0)
         lado = QWidget()
         lado.setObjectName("lateral")
-        lado.setStyleSheet(f"QWidget#lateral {{ background: {tema.hex_('superficie_2')}; }}")
         lado.setLayout(lateral)
         raiz.addWidget(lado)
         raiz.addWidget(separador)
         raiz.addLayout(derecha, 1)
+
+    def _cambiar_pagina(self, indice):
+        self.paginas.setCurrentIndex(indice)
+        if self.isVisible():
+            tema.animar_cambio_pagina(self.paginas.currentWidget())
 
     def showEvent(self, evento):
         super().showEvent(evento)
@@ -252,79 +707,177 @@ class DialogoConfiguracion(QDialog):
 
     # ---------- páginas ----------
 
+    @staticmethod
+    def _cabecera_tarjeta(titulo_texto, icono_nombre, badge_widget):
+        cabecera = QHBoxLayout()
+        cabecera.setSpacing(8)
+        ico = QLabel()
+        ico.setPixmap(iconos.icono(icono_nombre).pixmap(16, 16))
+        cabecera.addWidget(ico)
+        cabecera.addWidget(QLabel(f"<b>{titulo_texto}</b>"), 1)
+        cabecera.addWidget(badge_widget)
+        return cabecera
+
+    @staticmethod
+    def _actualizar_badge(etiqueta, estado_rol, texto):
+        etiqueta.setText(texto)
+        tema.poner_rol(etiqueta, estado_rol)
+
     def _pagina_conexiones(self):
         pagina = QWidget()
-        caja = QVBoxLayout(pagina)
-        caja.setContentsMargins(0, 0, 0, 0)
-        caja.addLayout(_titulo("Conexiones", "Conecta una IA y Google Calendar con permisos visibles."))
+        marco = QVBoxLayout(pagina)
+        marco.setContentsMargins(0, 0, 0, 0)
+        marco.addLayout(_titulo("Conexiones", "Conecta una IA y Google Calendar con permisos visibles."))
 
+        contenedor = QWidget()
+        caja = QVBoxLayout(contenedor)
+        caja.setContentsMargins(0, 0, 8, 0)
+        caja.setSpacing(12)
+
+        # --- Tarjeta 1: Inteligencia artificial ---
         ia_tarjeta = _tarjeta()
         ia_layout = QVBoxLayout(ia_tarjeta)
-        ia_layout.addWidget(QLabel("Inteligencia artificial"))
+        ia_layout.setContentsMargins(16, 14, 16, 14)
+        ia_layout.setSpacing(8)
         estado_ia = ia.leer_estado(rutas.PLUGINS_PERSONALES / "ia")
+        self.ia_badge = QLabel()
+        if estado_ia:
+            self._actualizar_badge(self.ia_badge, "estado_ok", f"Configurada · {estado_ia.get('proveedor', 'opencode')}")
+        else:
+            self._actualizar_badge(self.ia_badge, "estado_off", "Sin configurar")
+        ia_layout.addLayout(self._cabecera_tarjeta("Inteligencia artificial (CLI y API)", "ia", self.ia_badge))
 
         self.ia_tipo = QComboBox()
-        self.ia_tipo.addItem("OpenCode", "opencode")
-        self.ia_tipo.addItem("Antigravity", "antigravity")
-        self.ia_tipo.addItem("API compatible", "compatible")
+        for etiqueta, clave in (
+            ("OpenCode (CLI)", "opencode"),
+            ("Antigravity (CLI)", "antigravity"),
+            ("Claude Code (CLI)", "claude"),
+            ("Codex (CLI)", "codex"),
+            ("Gemini (CLI)", "gemini"),
+            ("Ollama (local)", "ollama"),
+            ("API compatible (OpenAI / Anthropic / Gemini / Groq / DeepSeek)", "compatible"),
+        ):
+            self.ia_tipo.addItem(etiqueta, clave)
         tipo_actual = estado_ia.get("proveedor", "opencode")
         self.ia_tipo.setCurrentIndex(max(0, self.ia_tipo.findData(tipo_actual)))
-        ia_layout.addWidget(QLabel("Proveedor"))
-        ia_layout.addWidget(self.ia_tipo)
 
+        form_ia = QFormLayout()
+        form_ia.setVerticalSpacing(8)
+        form_ia.addRow("Proveedor", self.ia_tipo)
+
+        self.ia_lbl_ejecutable = QLabel("Ejecutable local")
         self.ia_ejecutable = QLineEdit(estado_ia.get("ejecutable", ""))
-        self.ia_ejecutable.setPlaceholderText("Ejecutable: opencode o antigravity")
-        ia_layout.addWidget(QLabel("Ejecutable local"))
-        ia_layout.addWidget(self.ia_ejecutable)
+        form_ia.addRow(self.ia_lbl_ejecutable, self.ia_ejecutable)
 
+        self.ia_lbl_endpoint = QLabel("Endpoint compatible")
         self.ia_endpoint = QLineEdit(estado_ia.get("endpoint", ""))
-        self.ia_endpoint.setPlaceholderText("https://api.ejemplo/v1/chat/completions")
-        ia_layout.addWidget(QLabel("Endpoint compatible"))
-        ia_layout.addWidget(self.ia_endpoint)
+        self.ia_endpoint.setPlaceholderText("https://api.openai.com/v1/chat/completions")
+        form_ia.addRow(self.ia_lbl_endpoint, self.ia_endpoint)
 
+        self.ia_lbl_modelo = QLabel("Modelo")
         self.ia_modelo = QLineEdit(estado_ia.get("model", ""))
-        self.ia_modelo.setPlaceholderText("Modelo")
-        ia_layout.addWidget(QLabel("Modelo"))
-        ia_layout.addWidget(self.ia_modelo)
+        self.ia_modelo.setPlaceholderText("Ej. llama3.2 o gpt-4o-mini")
+        form_ia.addRow(self.ia_lbl_modelo, self.ia_modelo)
 
+        self.ia_lbl_clave = QLabel("Clave API")
         self.ia_clave = QLineEdit()
         self.ia_clave.setEchoMode(QLineEdit.EchoMode.Password)
-        self.ia_clave.setPlaceholderText("Clave API, se guarda en el almacén seguro")
-        ia_layout.addWidget(QLabel("Clave"))
-        ia_layout.addWidget(self.ia_clave)
+        self.ia_clave.setPlaceholderText("Se guarda en el almacén seguro del sistema")
+        form_ia.addRow(self.ia_lbl_clave, self.ia_clave)
+        ia_layout.addLayout(form_ia)
 
         ia_botones = QHBoxLayout()
         probar_ia = QPushButton("Guardar y probar")
         probar_ia.setProperty("rol", "primario")
         probar_ia.clicked.connect(self._guardar_y_probar_ia)
+        abrir_chat_ia = QPushButton("Abrir chat IA")
+        abrir_chat_ia.clicked.connect(self._abrir_chat_ia)
+        guia_ia = QPushButton("Ver guía")
+        tema.poner_rol(guia_ia, "sutil")
+        guia_ia.clicked.connect(lambda: self._abrir_guia_plugin("ia", "Conectar una IA"))
         desconectar_ia = QPushButton("Desconectar")
+        tema.poner_rol(desconectar_ia, "sutil")
         desconectar_ia.clicked.connect(self._desconectar_ia)
         ia_botones.addWidget(probar_ia)
+        ia_botones.addWidget(abrir_chat_ia)
+        ia_botones.addWidget(guia_ia)
+        ia_botones.addStretch()
         ia_botones.addWidget(desconectar_ia)
         ia_layout.addLayout(ia_botones)
+        self.ia_tipo.currentIndexChanged.connect(self._actualizar_campos_ia)
+        self._actualizar_campos_ia()
         caja.addWidget(ia_tarjeta)
 
+        # --- Tarjeta 2: Google Calendar ---
         calendario_tarjeta = _tarjeta()
         calendario_layout = QVBoxLayout(calendario_tarjeta)
-        calendario_layout.addWidget(QLabel("Google Calendar"))
-        self.google_cliente = QLineEdit()
+        calendario_layout.setContentsMargins(16, 14, 16, 14)
+        calendario_layout.setSpacing(10)
+        estado_cal = calendar_google.leer_estado()
+        cal_conectado = calendar_google.esta_conectado()
+        self.cal_badge = QLabel()
+        self._actualizar_badge(
+            self.cal_badge,
+            "estado_ok" if cal_conectado else "estado_off",
+            "Conectado" if cal_conectado else "Desconectado",
+        )
+        calendario_layout.addLayout(self._cabecera_tarjeta("Google Calendar", "calendario", self.cal_badge))
+
+        form_cal_cred = QFormLayout()
+        form_cal_cred.setVerticalSpacing(8)
+        self.google_cliente = QLineEdit(estado_cal.get("client_id", ""))
         self.google_cliente.setPlaceholderText("ID de cliente OAuth de Google")
-        calendario_layout.addWidget(QLabel("ID de cliente"))
-        calendario_layout.addWidget(self.google_cliente)
+        form_cal_cred.addRow("ID de cliente", self.google_cliente)
+        self.google_secret = QLineEdit()
+        self.google_secret.setEchoMode(QLineEdit.EchoMode.Password)
+        self.google_secret.setPlaceholderText("Opcional (almacén seguro)")
+        form_cal_cred.addRow("Client Secret", self.google_secret)
+        calendario_layout.addLayout(form_cal_cred)
+
+        ayuda_cal = QLabel(
+            "Crea un cliente OAuth «App de escritorio» en "
+            "<a href='https://console.cloud.google.com/apis/credentials'>Google Cloud</a>, "
+            "descarga el JSON e impórtalo aquí."
+        )
+        ayuda_cal.setProperty("rol", "nota")
+        ayuda_cal.setWordWrap(True)
+        ayuda_cal.setOpenExternalLinks(True)
+        calendario_layout.addWidget(ayuda_cal)
 
         cal_botones = QHBoxLayout()
+        importar_google = QPushButton("Importar JSON…")
+        importar_google.clicked.connect(self._importar_json_google)
+        cal_botones.addWidget(importar_google)
         conectar_google = QPushButton("Conectar Google")
+        tema.marcar_primario(conectar_google)
         consultar_google = QPushButton("Consultar")
+        guia_cal = QPushButton("Ver guía")
+        tema.poner_rol(guia_cal, "sutil")
+        guia_cal.clicked.connect(lambda: self._abrir_guia_plugin("calendar_google", "Google Calendar"))
         desconectar_google = QPushButton("Desconectar")
+        tema.poner_rol(desconectar_google, "sutil")
         conectar_google.clicked.connect(self._conectar_google)
         consultar_google.clicked.connect(self._consultar_google)
         desconectar_google.clicked.connect(self._desconectar_google)
         cal_botones.addWidget(conectar_google)
         cal_botones.addWidget(consultar_google)
+        cal_botones.addWidget(guia_cal)
+        cal_botones.addStretch()
         cal_botones.addWidget(desconectar_google)
         calendario_layout.addLayout(cal_botones)
 
+        self.cal_toggle_evento = QPushButton("Crear o editar evento manual")
+        self.cal_toggle_evento.setProperty("rol", "filtro")
+        self.cal_toggle_evento.setCheckable(True)
+        self.cal_toggle_evento.setChecked(False)
+        calendario_layout.addWidget(self.cal_toggle_evento, 0, Qt.AlignmentFlag.AlignLeft)
+
+        self.cal_panel_evento = QWidget()
+        evento_caja = QVBoxLayout(self.cal_panel_evento)
+        evento_caja.setContentsMargins(0, 4, 0, 0)
+        evento_caja.setSpacing(8)
         form_evento = QFormLayout()
+        form_evento.setVerticalSpacing(8)
         self.cal_titulo = QLineEdit()
         self.cal_inicio = QLineEdit()
         self.cal_inicio.setPlaceholderText("2026-11-20T10:00:00-05:00")
@@ -335,7 +888,7 @@ class DialogoConfiguracion(QDialog):
         form_evento.addRow("Inicio", self.cal_inicio)
         form_evento.addRow("Fin", self.cal_fin)
         form_evento.addRow("ID al actualizar", self.cal_id)
-        calendario_layout.addLayout(form_evento)
+        evento_caja.addLayout(form_evento)
 
         accion_cal = QHBoxLayout()
         crear_cal = QPushButton("Crear evento")
@@ -344,14 +897,40 @@ class DialogoConfiguracion(QDialog):
         actualizar_cal.clicked.connect(self._actualizar_evento_google)
         accion_cal.addWidget(crear_cal)
         accion_cal.addWidget(actualizar_cal)
-        calendario_layout.addLayout(accion_cal)
+        accion_cal.addStretch()
+        evento_caja.addLayout(accion_cal)
 
-        self.cal_estado = QLabel("Google Calendar no está conectado.")
+        self.cal_panel_evento.setVisible(False)
+        self.cal_toggle_evento.toggled.connect(self.cal_panel_evento.setVisible)
+        calendario_layout.addWidget(self.cal_panel_evento)
+
+        self.cal_estado = QLabel("Google Calendar conectado." if cal_conectado else "Google Calendar no está conectado.")
+        self.cal_estado.setProperty("rol", "suave")
         self.cal_estado.setWordWrap(True)
         calendario_layout.addWidget(self.cal_estado)
         caja.addWidget(calendario_tarjeta)
         caja.addStretch()
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(contenedor)
+        marco.addWidget(scroll, 1)
         return pagina
+
+    def _actualizar_campos_ia(self, *_):
+        tipo = self.ia_tipo.currentData()
+        es_api = tipo == "compatible"
+        es_ollama = tipo == "ollama"
+        self.ia_lbl_ejecutable.setVisible(not es_api)
+        self.ia_ejecutable.setVisible(not es_api)
+        self.ia_ejecutable.setPlaceholderText(f"Ejecutable (por defecto: {tipo})")
+        self.ia_lbl_endpoint.setVisible(es_api)
+        self.ia_endpoint.setVisible(es_api)
+        self.ia_lbl_clave.setVisible(es_api)
+        self.ia_clave.setVisible(es_api)
+        self.ia_lbl_modelo.setVisible(es_api or es_ollama)
+        self.ia_modelo.setVisible(es_api or es_ollama)
 
     def _guardar_y_probar_ia(self):
         tipo = self.ia_tipo.currentData()
@@ -372,48 +951,86 @@ class DialogoConfiguracion(QDialog):
             if not endpoint or not clave:
                 QMessageBox.warning(self, "Falta información", "Indica el endpoint y la clave API.")
                 return
-            adaptador = ia.AdaptadorCompatible(endpoint, clave, modelo)
+            try:
+                adaptador = ia.AdaptadorCompatible(endpoint, clave, modelo)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Endpoint no permitido", str(exc))
+                return
         else:
-            adaptador = ia.AdaptadorLocal(tipo, ejecutable)
+            adaptador = ia.AdaptadorLocal(tipo, ejecutable, model=modelo)
         trabajador = TrabajadorConexion(adaptador.responder, "Responde solo: listo")
-        trabajador.terminado.connect(lambda ok, texto: QMessageBox.information(
-            self, "IA", texto if ok else f"No pude conectar: {texto}"
-        ))
+        trabajador.terminado.connect(self._al_probar_ia)
         self._trabajador_conexion = trabajador
         trabajador.start()
 
+    def _al_probar_ia(self, ok, texto):
+        if ok:
+            self._actualizar_badge(self.ia_badge, "estado_ok", f"Conectada · {self.ia_tipo.currentData()}")
+            QMessageBox.information(self, "IA", texto)
+        else:
+            self._actualizar_badge(self.ia_badge, "estado_off", "Error de conexión")
+            QMessageBox.information(self, "IA", f"No pude conectar: {texto}")
+
     def _desconectar_ia(self):
         ia.guardar_estado(rutas.PLUGINS_PERSONALES / "ia", "opencode", "opencode")
+        self.ia_clave.clear()
         try:
             credenciales.borrar("ia.compatible.key")
         except Exception:
             pass
+        self._actualizar_badge(self.ia_badge, "estado_off", "Sin configurar")
         QMessageBox.information(self, "IA desconectada", "Quité la configuración local.")
+
+    def _importar_json_google(self):
+        from pathlib import Path
+
+        ruta, _ = QFileDialog.getOpenFileName(self, "JSON de cliente OAuth", str(Path.home()), "JSON (*.json)")
+        if not ruta:
+            return
+        try:
+            cliente, secreto = calendar_google.leer_cliente_json(ruta)
+        except ValueError as exc:
+            QMessageBox.warning(self, "JSON no válido", str(exc))
+            return
+        self.google_cliente.setText(cliente)
+        self.google_secret.setText(secreto)
+        self.cal_estado.setText("Credenciales cargadas. Pulsa «Conectar Google» e inicia sesión en el navegador.")
 
     def _conectar_google(self):
         cliente = self.google_cliente.text().strip()
         if not cliente:
             QMessageBox.warning(self, "Falta el ID", "Escribe el ID de cliente OAuth de Google.")
             return
-        trabajador = TrabajadorConexion(calendar_google.conectar, cliente)
-        trabajador.terminado.connect(lambda ok, texto: self._resultado_google(ok, texto))
+        secreto = self.google_secret.text().strip()
+        self.cal_estado.setText("Abrí Google en tu navegador: inicia sesión y acepta el acceso a Calendar…")
+        trabajador = TrabajadorConexion(calendar_google.conectar, cliente, 300, secreto)
+        trabajador.terminado.connect(lambda ok, texto: self._resultado_google(ok, texto, es_conexion=True))
         self._trabajador_conexion = trabajador
         trabajador.start()
 
-    def _resultado_google(self, ok, texto):
+    def _resultado_google(self, ok, texto, es_conexion=False):
         if ok:
-            self.cal_estado.setText("Google Calendar conectado.")
+            if es_conexion:
+                self.google_secret.clear()
+                self._actualizar_badge(self.cal_badge, "estado_ok", "Conectado")
+                self.cal_estado.setText("Google Calendar conectado.")
+            else:
+                self._actualizar_badge(self.cal_badge, "estado_ok", "Conectado")
+                self.cal_estado.setText(texto)
         else:
             self.cal_estado.setText(f"No pude conectar: {texto}")
 
     def _consultar_google(self):
-        trabajador = TrabajadorConexion(calendar_google.consultar_eventos)
+        trabajador = TrabajadorConexion(
+            lambda: calendar_google.formatear_eventos(calendar_google.consultar_eventos())
+        )
         trabajador.terminado.connect(lambda ok, texto: self._resultado_google(ok, texto))
         self._trabajador_conexion = trabajador
         trabajador.start()
 
     def _desconectar_google(self):
         calendar_google.revocar()
+        self._actualizar_badge(self.cal_badge, "estado_off", "Desconectado")
         self.cal_estado.setText("Google Calendar desconectado.")
 
     def _evento_desde_formulario(self):
@@ -440,6 +1057,7 @@ class DialogoConfiguracion(QDialog):
         )
         if respuesta != QMessageBox.StandardButton.Yes:
             return
+        calendar_google.crear_evento(payload, autorizado=True)
         trabajador = TrabajadorConexion(calendar_google.crear_evento_google, payload)
         trabajador.terminado.connect(lambda ok, texto: self._resultado_google(ok, texto))
         self._trabajador_conexion = trabajador
@@ -458,100 +1076,262 @@ class DialogoConfiguracion(QDialog):
         )
         if respuesta != QMessageBox.StandardButton.Yes:
             return
+        calendar_google.actualizar_evento(evento_id, payload, autorizado=True)
         trabajador = TrabajadorConexion(calendar_google.actualizar_evento_google, evento_id, payload)
         trabajador.terminado.connect(lambda ok, texto: self._resultado_google(ok, texto))
         self._trabajador_conexion = trabajador
         trabajador.start()
 
+    # ---------- Tienda de Extensiones ----------
+
     def _pagina_extensiones(self):
         pagina = QWidget()
         caja = QVBoxLayout(pagina)
         caja.setContentsMargins(0, 0, 0, 0)
-        caja.addLayout(_titulo("Extensiones", "Plugins personales separados del repositorio y de sus actualizaciones."))
+        caja.setSpacing(10)
+        caja.addLayout(_titulo("Tienda segura", "Extensiones oficiales revisadas y plugins personales fuera del repositorio."))
 
-        buscar = QLineEdit()
-        buscar.setPlaceholderText("Buscar extensión")
-        buscar.setClearButtonEnabled(True)
-        caja.addWidget(buscar)
+        self.extension_buscar = QLineEdit()
+        self.extension_buscar.setPlaceholderText("Buscar extensión por nombre, descripción o permiso…")
+        self.extension_buscar.setClearButtonEnabled(True)
+        caja.addWidget(self.extension_buscar)
+
+        filtros_fila = QHBoxLayout()
+        filtros_fila.setSpacing(6)
+        self._filtro_extensiones = "todos"
+        self._botones_filtro = {}
+        for clave, texto in (
+            ("todos", "Todos"),
+            ("instalados", "Instalados"),
+            ("catalogo", "Catálogo"),
+            ("personales", "Personales"),
+        ):
+            btn = QPushButton(texto)
+            btn.setProperty("rol", "filtro")
+            btn.setCheckable(True)
+            btn.setChecked(clave == "todos")
+            btn.clicked.connect(lambda _c=False, k=clave: self._seleccionar_filtro_extensiones(k))
+            self._botones_filtro[clave] = btn
+            filtros_fila.addWidget(btn)
+        filtros_fila.addStretch()
+        caja.addLayout(filtros_fila)
 
         contenido = QHBoxLayout()
+        contenido.setSpacing(10)
         self.extensiones_lista = QListWidget()
-        self.extensiones_lista.setMinimumWidth(220)
+        self.extensiones_lista.setMinimumWidth(235)
         contenido.addWidget(self.extensiones_lista, 2)
 
         derecha = QFrame()
         derecha.setProperty("rol", "tarjeta")
         detalle_caja = QVBoxLayout(derecha)
         detalle_caja.setContentsMargins(14, 14, 14, 14)
-        self.extension_detalle = QLabel("Selecciona una extensión.")
+        detalle_caja.setSpacing(10)
+        self.extension_detalle = QLabel("Selecciona una extensión para ver sus permisos y huella.")
         self.extension_detalle.setWordWrap(True)
         detalle_caja.addWidget(self.extension_detalle)
         detalle_caja.addStretch()
 
+        fila_catalogo = QHBoxLayout()
+        fila_catalogo.setSpacing(8)
+        self.extension_accion_catalogo = QPushButton("Instalar")
+        self.extension_accion_catalogo.setProperty("rol", "primario")
+        self.extension_accion_catalogo.setEnabled(False)
+        self.extension_accion_catalogo.setVisible(False)
+        self.extension_toggle = QPushButton("Desactivar")
+        self.extension_toggle.setEnabled(False)
+        fila_catalogo.addWidget(self.extension_accion_catalogo)
+        fila_catalogo.addWidget(self.extension_toggle)
+        fila_catalogo.addStretch()
+        detalle_caja.addLayout(fila_catalogo)
+
         botones = QHBoxLayout()
-        self.extension_instalar = QPushButton("Instalar ZIP")
-        self.extension_instalar.setProperty("rol", "primario")
+        botones.setSpacing(8)
+        self.extension_guia = QPushButton("Ver guía")
+        self.extension_guia.setEnabled(False)
+        self.extension_instalar = QPushButton("Instalar ZIP…")
         self.extension_eliminar = QPushButton("Eliminar")
         self.extension_eliminar.setEnabled(False)
+        botones.addWidget(self.extension_guia)
         botones.addWidget(self.extension_instalar)
         botones.addWidget(self.extension_eliminar)
+        botones.addStretch()
         detalle_caja.addLayout(botones)
         contenido.addWidget(derecha, 3)
         caja.addLayout(contenido, 1)
 
-        buscar.textChanged.connect(self._filtrar_extensiones)
+        self.extension_buscar.textChanged.connect(lambda _t: self._filtrar_extensiones())
         self.extensiones_lista.currentItemChanged.connect(self._mostrar_extension)
+        self.extension_accion_catalogo.clicked.connect(self._accion_catalogo_extension)
+        self.extension_toggle.clicked.connect(self._alternar_extension)
+        self.extension_guia.clicked.connect(self._ver_guia_extension)
         self.extension_instalar.clicked.connect(self._instalar_extension)
         self.extension_eliminar.clicked.connect(self._eliminar_extension)
         self._refrescar_extensiones()
         return pagina
 
+    def _seleccionar_filtro_extensiones(self, filtro):
+        self._filtro_extensiones = filtro
+        for clave, btn in self._botones_filtro.items():
+            btn.setChecked(clave == filtro)
+        self._filtrar_extensiones()
+
+    def _notificar_cambio_extensiones(self):
+        if callable(self._al_cambiar_extensiones):
+            self._al_cambiar_extensiones()
+
     def _refrescar_extensiones(self):
+        actual = self.extensiones_lista.currentItem()
+        id_previo = (actual.data(Qt.ItemDataRole.UserRole) or {}).get("id") if actual is not None else None
         self.extensiones_lista.clear()
         carpeta = rutas.PLUGINS_PERSONALES
         carpeta.mkdir(parents=True, exist_ok=True)
-        encontrados = []
-        for directorio in sorted(p for p in carpeta.iterdir() if p.is_dir()):
-            try:
-                encontrados.append(plugins.leer_manifest(directorio))
-            except plugins.ErrorManifest:
-                continue
-        if not encontrados:
-            item = QListWidgetItem("No tienes extensiones personales")
+        tienda = [e for e in plugins.listar_tienda(carpeta) if not e.get("oculto_en_tienda")]
+        if not tienda:
+            item = QListWidgetItem("No hay extensiones disponibles")
             item.setData(Qt.ItemDataRole.UserRole, None)
             item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
             self.extensiones_lista.addItem(item)
-            self.extension_detalle.setText("Instala un paquete ZIP o vuelve después. "
-                                           "Tus plugins personales se conservan al actualizar Pandex.")
+            self._mostrar_extension(None, None)
             return
-        for manifest in encontrados:
-            item = QListWidgetItem(f"{manifest['nombre']} · {manifest['version']}")
-            item.setData(Qt.ItemDataRole.UserRole, manifest)
+        fila_seleccion = 0
+        for idx, entrada in enumerate(tienda):
+            if entrada["instalado"]:
+                estado_txt = "Activo" if entrada["activo"] else "Desactivado"
+                if entrada["actualizable"]:
+                    estado_txt += " · Actualizable"
+            else:
+                estado_txt = "Catálogo"
+            item = QListWidgetItem(f"{entrada['nombre']} · {entrada['version']} ({estado_txt})")
+            item.setData(Qt.ItemDataRole.UserRole, entrada)
             self.extensiones_lista.addItem(item)
+            if id_previo and entrada["id"] == id_previo:
+                fila_seleccion = idx
+        self._filtrar_extensiones()
+        if self.extensiones_lista.count():
+            self.extensiones_lista.setCurrentRow(fila_seleccion)
 
-    def _filtrar_extensiones(self, texto):
-        texto = texto.strip().lower()
+    def _filtrar_extensiones(self):
+        texto = self.extension_buscar.text().strip().lower()
+        filtro = self._filtro_extensiones
         for i in range(self.extensiones_lista.count()):
             item = self.extensiones_lista.item(i)
-            manifest = item.data(Qt.ItemDataRole.UserRole)
-            visible = not manifest or texto in (
-                manifest["nombre"] + " " + manifest["id"] + " " + manifest.get("descripcion", "")
-            ).lower()
-            item.setHidden(not visible)
+            entrada = item.data(Qt.ItemDataRole.UserRole)
+            if not entrada:
+                continue
+            cumple_filtro = (
+                filtro == "todos"
+                or (filtro == "instalados" and entrada["instalado"])
+                or (filtro == "catalogo" and entrada["oficial"])
+                or (filtro == "personales" and not entrada["oficial"])
+            )
+            buscable = " ".join([
+                entrada.get("nombre", ""),
+                entrada.get("id", ""),
+                entrada.get("descripcion", ""),
+                entrada.get("propietario", ""),
+                " ".join(entrada.get("permisos", [])),
+            ]).lower()
+            cumple_texto = not texto or texto in buscable
+            item.setHidden(not (cumple_filtro and cumple_texto))
+
+    @staticmethod
+    def _texto_permisos(lista_permisos):
+        if not lista_permisos:
+            return "Ninguno"
+        return "\n".join(
+            f"• {p}: {plugins.DESCRIPCION_PERMISOS.get(p, p)}"
+            for p in lista_permisos
+        )
 
     def _mostrar_extension(self, item, _anterior):
-        manifest = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
-        if not manifest:
-            self.extension_detalle.setText("Selecciona una extensión.")
+        entrada = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if not entrada:
+            self.extension_detalle.setText("Selecciona una extensión para ver sus permisos y huella.")
+            self.extension_accion_catalogo.setEnabled(False)
+            self.extension_accion_catalogo.setVisible(False)
+            self.extension_toggle.setEnabled(False)
+            self.extension_guia.setEnabled(False)
             self.extension_eliminar.setEnabled(False)
             return
-        permisos = ", ".join(manifest["permisos"]) if manifest["permisos"] else "Ninguno"
-        descripcion = manifest.get("descripcion") or "Sin descripción."
+
+        origen_txt = "Oficial" if entrada["oficial"] else "Personal"
+        if entrada["instalado"]:
+            estado_txt = "Instalado (activo)" if entrada["activo"] else "Instalado (desactivado)"
+        else:
+            estado_txt = f"Disponible en catálogo ({entrada['estado']})"
+        version_txt = entrada["version"]
+        if entrada.get("actualizable") and entrada.get("version_catalogo"):
+            version_txt += f" → {entrada['version_catalogo']} disponible"
+        huella = (entrada.get("sha256") or "")[:12] + "…" if entrada.get("sha256") else "N/D"
+        descripcion = entrada.get("descripcion") or "Sin descripción."
+
         self.extension_detalle.setText(
-            f"{manifest['nombre']} · {manifest['version']}\n\n"
-            f"{descripcion}\n\nLicencia: {manifest['licencia']}\nPermisos: {permisos}"
+            f"{entrada['nombre']} · {version_txt}\n\n"
+            f"{descripcion}\n\n"
+            f"Propietario: {entrada.get('propietario', 'N/D')}\n"
+            f"Licencia: {entrada['licencia']}\n"
+            f"Origen / Estado: {origen_txt} · {estado_txt}\n"
+            f"Huella SHA-256: {huella}\n\n"
+            f"Permisos:\n{self._texto_permisos(entrada.get('permisos', []))}"
         )
-        self.extension_eliminar.setEnabled(True)
+
+        if entrada["oficial"] and not entrada["instalado"]:
+            self.extension_accion_catalogo.setText("Instalar")
+            self.extension_accion_catalogo.setEnabled(True)
+            self.extension_accion_catalogo.setVisible(True)
+        elif entrada["oficial"] and entrada.get("actualizable"):
+            self.extension_accion_catalogo.setText(f"Actualizar a {entrada['version_catalogo']}")
+            self.extension_accion_catalogo.setEnabled(True)
+            self.extension_accion_catalogo.setVisible(True)
+        else:
+            self.extension_accion_catalogo.setEnabled(False)
+            self.extension_accion_catalogo.setVisible(False)
+
+        self.extension_toggle.setEnabled(bool(entrada["instalado"]))
+        self.extension_toggle.setText("Desactivar" if entrada.get("activo") else "Activar")
+        self.extension_guia.setEnabled(bool(plugins.leer_guia(rutas.PLUGINS_PERSONALES, entrada["id"])))
+        self.extension_eliminar.setEnabled(bool(entrada["instalado"]))
+
+    def _accion_catalogo_extension(self):
+        item = self.extensiones_lista.currentItem()
+        entrada = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if not entrada or not entrada.get("oficial"):
+            return
+        pid = entrada["id"]
+        cat = plugins.CATALOGO_OFICIAL[pid]
+        permisos_cat = cat["permisos"]
+        mensaje = f"{cat['nombre']} ({cat['version']}) de {cat['propietario']} pide:\n\n"
+        mensaje += self._texto_permisos(permisos_cat)
+        if entrada["instalado"]:
+            nuevos = plugins.permisos_nuevos(entrada.get("permisos", []), permisos_cat)
+            if nuevos:
+                mensaje += "\n\nPermisos nuevos en esta actualización:\n" + self._texto_permisos(nuevos)
+            mensaje += "\n\n¿Actualizar este plugin conservando tu configuración?"
+            titulo = "Actualizar plugin oficial"
+        else:
+            mensaje += "\n\n¿Instalar este plugin oficial?"
+            titulo = "Permisos del plugin"
+
+        if QMessageBox.question(self, titulo, mensaje) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            plugins.instalar_del_catalogo(pid, rutas.PLUGINS_PERSONALES)
+            self._refrescar_extensiones()
+            self._notificar_cambio_extensiones()
+            QMessageBox.information(self, "Plugin listo", f"Listo «{cat['nombre']}».")
+        except (plugins.ErrorPaquete, plugins.ErrorManifest) as exc:
+            QMessageBox.warning(self, "No pude instalar", str(exc))
+
+    def _alternar_extension(self):
+        item = self.extensiones_lista.currentItem()
+        entrada = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if not entrada or not entrada.get("instalado"):
+            return
+        nuevo = not bool(entrada.get("activo"))
+        plugins.cambiar_activo(rutas.PLUGINS_PERSONALES, entrada["id"], nuevo)
+        self._refrescar_extensiones()
+        self._notificar_cambio_extensiones()
 
     def _instalar_extension(self):
         ruta, _ = QFileDialog.getOpenFileName(self, "Instalar plugin personal", "", "Plugin ZIP (*.zip)")
@@ -559,43 +1339,67 @@ class DialogoConfiguracion(QDialog):
             return
         try:
             manifest = plugins.revisar_personal(ruta)
-            permisos = ", ".join(manifest["permisos"]) if manifest["permisos"] else "ninguno"
-            respuesta = QMessageBox.question(
-                self,
-                "Permisos del plugin",
-                f"{manifest['nombre']} pide: {permisos}\n\n¿Instalar este plugin personal?",
-            )
+            destino = rutas.PLUGINS_PERSONALES / manifest["id"]
+            ya_existe = destino.exists()
+            permisos_txt = self._texto_permisos(manifest["permisos"])
+            if ya_existe:
+                actuales = []
+                try:
+                    actuales = plugins.leer_manifest(destino).get("permisos", [])
+                except plugins.ErrorManifest:
+                    pass
+                nuevos = plugins.permisos_nuevos(actuales, manifest["permisos"])
+                cuerpo = f"«{manifest['nombre']}» ya está instalado. ¿Actualizar a {manifest['version']} conservando tu estado?\n\nPermisos:\n{permisos_txt}"
+                if nuevos:
+                    cuerpo += "\n\nPermisos nuevos solicitados:\n" + self._texto_permisos(nuevos)
+                titulo = "Actualizar plugin personal"
+            else:
+                cuerpo = f"{manifest['nombre']} ({manifest['version']}) pide:\n\n{permisos_txt}\n\n¿Instalar este plugin personal?"
+                titulo = "Permisos del plugin"
+
+            respuesta = QMessageBox.question(self, titulo, cuerpo)
             if respuesta != QMessageBox.StandardButton.Yes:
                 return
-            plugins.instalar_personal(ruta, rutas.PLUGINS_PERSONALES)
+            if ya_existe:
+                plugins.actualizar_personal(ruta, rutas.PLUGINS_PERSONALES)
+                accion_txt = "actualizado"
+            else:
+                plugins.instalar_personal(ruta, rutas.PLUGINS_PERSONALES)
+                accion_txt = "instalado"
             self._refrescar_extensiones()
-            QMessageBox.information(self, "Plugin instalado", f"Instalado «{manifest['nombre']}».")
+            self._notificar_cambio_extensiones()
+            QMessageBox.information(self, f"Plugin {accion_txt}", f"Plugin «{manifest['nombre']}» {accion_txt}.")
         except (plugins.ErrorPaquete, plugins.ErrorManifest) as exc:
             QMessageBox.warning(self, "No pude instalar", str(exc))
 
     def _eliminar_extension(self):
         item = self.extensiones_lista.currentItem()
-        manifest = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
-        if not manifest:
+        entrada = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if not entrada or not entrada.get("instalado"):
             return
         respuesta = QMessageBox.question(
             self,
             "Eliminar plugin personal",
-            f"¿Eliminar «{manifest['nombre']}» y su estado local?\nEsta acción no se puede deshacer.",
+            f"¿Eliminar «{entrada['nombre']}» y su estado local?\nEsta acción no se puede deshacer.",
         )
         if respuesta != QMessageBox.StandardButton.Yes:
             return
-        destino = rutas.PLUGINS_PERSONALES / manifest["id"]
+        destino = rutas.PLUGINS_PERSONALES / entrada["id"]
         shutil.rmtree(destino, ignore_errors=True)
         self._refrescar_extensiones()
-        QMessageBox.information(self, "Plugin eliminado", f"Eliminé «{manifest['nombre']}».")
+        self._notificar_cambio_extensiones()
+        QMessageBox.information(self, "Plugin eliminado", f"Eliminé «{entrada['nombre']}».")
 
     def _pagina_apariencia(self):
         m = self.config.mascota
         pagina = QWidget()
-        caja = QVBoxLayout(pagina)
-        caja.setContentsMargins(0, 0, 0, 0)
-        caja.addLayout(_titulo("Apariencia", "Cómo se ve tu mascota en el escritorio."))
+        marco = QVBoxLayout(pagina)
+        marco.setContentsMargins(0, 0, 0, 0)
+        marco.addLayout(_titulo("Apariencia", "Cómo se ve tu mascota en el escritorio."))
+
+        contenedor = QWidget()
+        caja = QVBoxLayout(contenedor)
+        caja.setContentsMargins(0, 0, 8, 0)
 
         fila = QHBoxLayout()
         self.vista = VistaPrevia(self.config)
@@ -634,6 +1438,13 @@ class DialogoConfiguracion(QDialog):
         caja.addSpacing(14)
         caja.addWidget(self._tarjeta_personaje_propio())
         caja.addStretch()
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(contenedor)
+        marco.addWidget(scroll, 1)
+
         self._personaje_cambiado()
         return pagina
 
@@ -643,9 +1454,9 @@ class DialogoConfiguracion(QDialog):
         caja.setContentsMargins(16, 12, 16, 12)
         caja.setSpacing(6)
         caja.addWidget(QLabel("<b>Tu propio personaje</b>"))
-        ayuda = QLabel("Una imagen PNG, GIF o JPG, o una mascota de Codex Pets (su ZIP o su "
-                       "spritesheet). Si tiene varias poses en fila, van en este orden: normal, "
-                       "trabajando, feliz y error. El fondo liso se quita solo.")
+        ayuda = QLabel("Explora la galería de Codex Pets o elige una imagen PNG, GIF o JPG (o su ZIP). "
+                       "Si tiene varias poses en fila, van en este orden: normal, trabajando, feliz y "
+                       "error. El fondo liso se quita solo.")
         ayuda.setProperty("rol", "suave")
         ayuda.setWordWrap(True)
         caja.addWidget(ayuda)
@@ -657,14 +1468,28 @@ class DialogoConfiguracion(QDialog):
         botones.setSpacing(10)
         anadir = QPushButton(iconos.icono("mas"), "Añadir personaje…")
         anadir.clicked.connect(self._anadir_personaje)
+        self.explorar_codex_btn = QPushButton(iconos.icono("buscar"), "Explorar Codex Pets…")
+        self.explorar_codex_btn.clicked.connect(self._explorar_codex_pets)
         self.quitar_propio = QPushButton("Quitar")
         self.quitar_propio.setToolTip("Quita el personaje elegido arriba (solo los que añadiste tú)")
         self.quitar_propio.clicked.connect(self._quitar_personaje)
         botones.addWidget(anadir)
+        botones.addWidget(self.explorar_codex_btn)
         botones.addWidget(self.quitar_propio)
         botones.addStretch()
         caja.addLayout(botones)
         return tarjeta
+
+    def _explorar_codex_pets(self):
+        dlg = DialogoCodexPets(self.config, al_aplicar=self._al_instalar_codex, parent=self)
+        dlg.exec()
+
+    def _al_instalar_codex(self, ident):
+        self._llenar_combos(ident, self.logo.currentData())
+        self._personaje_cambiado()
+        elegido = personajes.catalogo().get(ident)
+        nombre = elegido.nombre if elegido else ident
+        self._avisar_propio(f"✓ Listo «{nombre}» desde Codex Pets. Pulsa Guardar para usarlo.")
 
     def _llenar_combos(self, personaje, logo_elegido):
         for combo in (self.personaje, self.logo):
@@ -682,7 +1507,7 @@ class DialogoConfiguracion(QDialog):
 
     def _avisar_propio(self, texto, tipo="exito"):
         self.aviso_propio.setText(texto)
-        self.aviso_propio.setStyleSheet(f"color: {tema.hex_(tipo)};")
+        tema.poner_rol(self.aviso_propio, tipo)
         self.aviso_propio.show()
 
     def _anadir_personaje(self):
@@ -935,7 +1760,7 @@ class DialogoConfiguracion(QDialog):
                 interno.addWidget(cron)
             if tarea.id == "sync_canvas":
                 interno.addLayout(self._fila_navegador(opciones.get("navegador", "auto")))
-                interno.addLayout(self._fila_reconectar())
+                interno.addLayout(self._fila_reconectar(tarea))
             filas.addWidget(tarjeta)
             self.filas[tarea.id] = (activa, cron)
         filas.addStretch()
@@ -944,13 +1769,22 @@ class DialogoConfiguracion(QDialog):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(lista)
-        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
         caja.addWidget(scroll, 1)
         return pagina
 
-    def _fila_reconectar(self):
-        """Si renombraste o moviste tu carpeta de cursos, Pandex se vuelve a adaptar (spec 009)."""
+    def _fila_reconectar(self, tarea_canvas=None):
+        """Configuración y recuperación de Canvas dentro de Configuración → Tareas."""
         fila = QHBoxLayout()
+        fila.setSpacing(8)
+        self.configurar_canvas_btn = QPushButton("Configurar Canvas…")
+        tema.marcar_primario(self.configurar_canvas_btn)
+        self.configurar_canvas_btn.setToolTip(
+            "Abre el asistente de Canvas para elegir cursos, carpeta destino y orden."
+        )
+        self.configurar_canvas_btn.clicked.connect(
+            lambda _c=False, t=tarea_canvas: self._configurar_tarea(t)
+        )
+        fila.addWidget(self.configurar_canvas_btn)
         self.reconectar = QPushButton("Reconectar carpeta de cursos…")
         self.reconectar.setToolTip("Úsalo si renombraste o moviste la carpeta donde Pandex guarda tus cursos.\n"
                                    "No mueve ni borra nada: solo vuelve a apuntar a ella.")
@@ -964,6 +1798,41 @@ class DialogoConfiguracion(QDialog):
         fila.addWidget(self.olvidar_sesion)
         fila.addStretch()
         return fila
+
+    def _configurar_tarea(self, tarea):
+        if tarea is None:
+            return
+        if callable(self._al_configurar_tarea):
+            self._al_configurar_tarea(tarea)
+            return
+        from ..tareas import TaskContext
+
+        ctx = TaskContext(tarea.id, self.config, lambda _t: None)
+        tarea.configurar(ctx)
+
+    def _abrir_chat_ia(self):
+        from . import compositor_ia
+
+        carpeta = rutas.PLUGINS_PERSONALES / "ia"
+        manifest = None
+        try:
+            manifest = plugins.leer_manifest(carpeta)
+        except Exception:
+            pass
+        compositor_ia.abrir(carpeta=carpeta, manifest=manifest, parent=self)
+
+    def _abrir_guia_plugin(self, id_plugin, titulo):
+        from . import guia
+
+        contenido = plugins.leer_guia(rutas.PLUGINS_PERSONALES, id_plugin)
+        guia.DialogoGuia(titulo, contenido, parent=self).exec()
+
+    def _ver_guia_extension(self):
+        item = self.extensiones_lista.currentItem()
+        entrada = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if not entrada:
+            return
+        self._abrir_guia_plugin(entrada["id"], entrada["nombre"])
 
     def _olvidar_sesion(self):
         """PRI-07: con confirmación; no hay nada que deshacer más allá de volver a iniciar sesión."""
@@ -1076,8 +1945,8 @@ class DialogoConfiguracion(QDialog):
         fila.addWidget(logo_)
         fila.addSpacing(12)
         texto = QLabel(
-            f"<b>Pandex {__version__}</b><br>Una mascota que ordena tus cursos de Canvas "
-            "y convierte tu material a Markdown. Todo en tu PC, gratis y sin IA.")
+            f"<b>Pandex {__version__}</b><br>Una mascota que ordena tus cursos de Canvas, "
+            "convierte tu material a Markdown y conecta extensiones e IA opcionales. Todo en tu PC.")
         texto.setWordWrap(True)
         fila.addWidget(texto, 1)
         caja.addLayout(fila)
