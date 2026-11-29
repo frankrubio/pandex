@@ -132,17 +132,6 @@ def _subir(p):
     _flecha(p, (9.5, 13.5), (16, 7), (22.5, 13.5))
 
 
-def _ia(p):
-    estrella = QPainterPath(QPointF(14, 5.5))
-    estrella.quadTo(14, 15.5, 24, 15.5)
-    estrella.quadTo(14, 15.5, 14, 25.5)
-    estrella.quadTo(14, 15.5, 4, 15.5)
-    estrella.quadTo(14, 15.5, 14, 5.5)
-    p.drawPath(estrella)
-    p.drawLine(QPointF(24.5, 5.5), QPointF(24.5, 10.5))
-    p.drawLine(QPointF(22, 8), QPointF(27, 8))
-
-
 def _calendario(p):
     p.drawRoundedRect(QRectF(5, 7, 22, 20), 4, 4)
     p.drawLine(QPointF(11, 4.5), QPointF(11, 8.5))
@@ -188,7 +177,7 @@ DIBUJOS = {
     "engranaje": _engranaje, "lista": _lista, "recargar": _recargar,
     "descargar": _descargar, "mostrar": _ojo, "ocultar": _ocultar, "salir": _salir,
     "canvas": _canvas, "tarea": _tarea, "mas": _mas, "carpeta": _carpeta, "buscar": _buscar,
-    "subir": _subir, "ia": _ia, "calendario": _calendario, "tienda": _tienda,
+    "subir": _subir, "calendario": _calendario, "tienda": _tienda,
     "depa": _depa, "escudo": _escudo,
 }
 

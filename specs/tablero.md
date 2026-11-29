@@ -23,13 +23,13 @@ Estados: `libre` · `en curso (rama)` · `hecha` · `bloqueada (motivo)`
 | T011.2 | Cancelar una tarea y salir limpio | 011 | — | en curso (claude/vibrant-volta-t1vhh9) |
 | T012.1 | Actualizar sin miedo: confirmar, versiones publicadas con SHA-256 y volver atrás | 012 | — | en curso (claude/vibrant-volta-t1vhh9) |
 | T013.1 | Bajar la versión corregida de un archivo sin tocar la anterior | 013 | — | en curso (claude/vibrant-volta-t1vhh9) |
-| T014.1 | Conectar IA local o compatible sin secretos ni shell | 014 | T007.1 | en curso (feature/tienda-plugins-calendario-ia) |
-| T014.2 | Conectar Google Calendar con OAuth y confirmación | 014 | T014.1 | en curso (feature/tienda-plugins-calendario-ia) |
-| T014.3 | Página Conexiones (IA y Calendar), galería Codex Pets e interfaz Antigravity | 014 | T014.2 | en curso (feature/tienda-plugins-calendario-ia) |
-| T015.1 | Tienda de plugins: manifiestos, ZIP seguro y rutas privadas | 015 | — | en curso (feature/tienda-plugins-calendario-ia) |
-| T015.2 | Conservación de plugins personales al actualizar y desinstalar | 015 | T015.1 | en curso (feature/tienda-plugins-calendario-ia) |
-| T015.3 | Tienda de escritorio en Configuración → Extensiones y recarga | 015 | T015.1 | en curso (feature/tienda-plugins-calendario-ia) |
-| T015.4 | Manual y privacidad documentados para plugins y conectores | 015 | T015.3 | en curso (feature/tienda-plugins-calendario-ia) |
+| T016.1 | Almacén seguro de credenciales | 016 | T007.1 | en curso (feature/tienda-plugins-calendario-ia) |
+| T016.2 | Conectar Google Calendar con OAuth y confirmación | 016 | T016.1 | en curso (feature/tienda-plugins-calendario-ia) |
+| T016.3 | Página Conexiones (Calendar) y galería Codex Pets | 016 | T016.2 | en curso (feature/tienda-plugins-calendario-ia) |
+| T017.1 | Tienda de plugins: manifiestos, ZIP seguro y rutas privadas | 017 | — | en curso (feature/tienda-plugins-calendario-ia) |
+| T017.2 | Conservación de plugins personales al actualizar y desinstalar | 017 | T017.1 | en curso (feature/tienda-plugins-calendario-ia) |
+| T017.3 | Tienda de escritorio en Configuración → Extensiones y recarga | 017 | T017.1 | en curso (feature/tienda-plugins-calendario-ia) |
+| T017.4 | Manual y privacidad documentados para plugins y conectores | 017 | T017.3 | en curso (feature/tienda-plugins-calendario-ia) |
 
 ## Prioridad 2 · Residuos y privacidad (riesgo bajo, valor alto)
 

@@ -31,7 +31,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .. import __version__, accesos, calendar_google, codex_pets, credenciales, extras, ia, personaje_nuevo, plugins, rutas
+from .. import __version__, accesos, calendar_google, codex_pets, credenciales, extras, personaje_nuevo, plugins, rutas
 from ..tareas import visible
 from . import iconos, logo, personajes, tema
 
@@ -641,7 +641,7 @@ class DialogoConfiguracion(QDialog):
             ("Apariencia", "mostrar", self._pagina_apariencia()),
             ("Comportamiento", "engranaje", self._pagina_comportamiento()),
             ("Tareas", "tarea", self._pagina_tareas()),
-            ("Conexiones", "ia", self._pagina_conexiones()),
+            ("Conexiones", "calendario", self._pagina_conexiones()),
             ("Extensiones", "tienda", self._pagina_extensiones()),
             ("Acerca de", "hola", self._pagina_acerca()),
         ]
@@ -727,88 +727,14 @@ class DialogoConfiguracion(QDialog):
         pagina = QWidget()
         marco = QVBoxLayout(pagina)
         marco.setContentsMargins(0, 0, 0, 0)
-        marco.addLayout(_titulo("Conexiones", "Conecta una IA y Google Calendar con permisos visibles."))
+        marco.addLayout(_titulo("Conexiones", "Conecta Google Calendar con permisos visibles."))
 
         contenedor = QWidget()
         caja = QVBoxLayout(contenedor)
         caja.setContentsMargins(0, 0, 8, 0)
         caja.setSpacing(12)
 
-        # --- Tarjeta 1: Inteligencia artificial ---
-        ia_tarjeta = _tarjeta()
-        ia_layout = QVBoxLayout(ia_tarjeta)
-        ia_layout.setContentsMargins(16, 14, 16, 14)
-        ia_layout.setSpacing(8)
-        estado_ia = ia.leer_estado(rutas.PLUGINS_PERSONALES / "ia")
-        self.ia_badge = QLabel()
-        if estado_ia:
-            self._actualizar_badge(self.ia_badge, "estado_ok", f"Configurada · {estado_ia.get('proveedor', 'opencode')}")
-        else:
-            self._actualizar_badge(self.ia_badge, "estado_off", "Sin configurar")
-        ia_layout.addLayout(self._cabecera_tarjeta("Inteligencia artificial (CLI y API)", "ia", self.ia_badge))
-
-        self.ia_tipo = QComboBox()
-        for etiqueta, clave in (
-            ("OpenCode (CLI)", "opencode"),
-            ("Antigravity (CLI)", "antigravity"),
-            ("Claude Code (CLI)", "claude"),
-            ("Codex (CLI)", "codex"),
-            ("Gemini (CLI)", "gemini"),
-            ("Ollama (local)", "ollama"),
-            ("API compatible (OpenAI / Anthropic / Gemini / Groq / DeepSeek)", "compatible"),
-        ):
-            self.ia_tipo.addItem(etiqueta, clave)
-        tipo_actual = estado_ia.get("proveedor", "opencode")
-        self.ia_tipo.setCurrentIndex(max(0, self.ia_tipo.findData(tipo_actual)))
-
-        form_ia = QFormLayout()
-        form_ia.setVerticalSpacing(8)
-        form_ia.addRow("Proveedor", self.ia_tipo)
-
-        self.ia_lbl_ejecutable = QLabel("Ejecutable local")
-        self.ia_ejecutable = QLineEdit(estado_ia.get("ejecutable", ""))
-        form_ia.addRow(self.ia_lbl_ejecutable, self.ia_ejecutable)
-
-        self.ia_lbl_endpoint = QLabel("Endpoint compatible")
-        self.ia_endpoint = QLineEdit(estado_ia.get("endpoint", ""))
-        self.ia_endpoint.setPlaceholderText("https://api.openai.com/v1/chat/completions")
-        form_ia.addRow(self.ia_lbl_endpoint, self.ia_endpoint)
-
-        self.ia_lbl_modelo = QLabel("Modelo")
-        self.ia_modelo = QLineEdit(estado_ia.get("model", ""))
-        self.ia_modelo.setPlaceholderText("Ej. llama3.2 o gpt-4o-mini")
-        form_ia.addRow(self.ia_lbl_modelo, self.ia_modelo)
-
-        self.ia_lbl_clave = QLabel("Clave API")
-        self.ia_clave = QLineEdit()
-        self.ia_clave.setEchoMode(QLineEdit.EchoMode.Password)
-        self.ia_clave.setPlaceholderText("Se guarda en el almacén seguro del sistema")
-        form_ia.addRow(self.ia_lbl_clave, self.ia_clave)
-        ia_layout.addLayout(form_ia)
-
-        ia_botones = QHBoxLayout()
-        probar_ia = QPushButton("Guardar y probar")
-        probar_ia.setProperty("rol", "primario")
-        probar_ia.clicked.connect(self._guardar_y_probar_ia)
-        abrir_chat_ia = QPushButton("Abrir chat IA")
-        abrir_chat_ia.clicked.connect(self._abrir_chat_ia)
-        guia_ia = QPushButton("Ver guía")
-        tema.poner_rol(guia_ia, "sutil")
-        guia_ia.clicked.connect(lambda: self._abrir_guia_plugin("ia", "Conectar una IA"))
-        desconectar_ia = QPushButton("Desconectar")
-        tema.poner_rol(desconectar_ia, "sutil")
-        desconectar_ia.clicked.connect(self._desconectar_ia)
-        ia_botones.addWidget(probar_ia)
-        ia_botones.addWidget(abrir_chat_ia)
-        ia_botones.addWidget(guia_ia)
-        ia_botones.addStretch()
-        ia_botones.addWidget(desconectar_ia)
-        ia_layout.addLayout(ia_botones)
-        self.ia_tipo.currentIndexChanged.connect(self._actualizar_campos_ia)
-        self._actualizar_campos_ia()
-        caja.addWidget(ia_tarjeta)
-
-        # --- Tarjeta 2: Google Calendar ---
+        # --- Google Calendar ---
         calendario_tarjeta = _tarjeta()
         calendario_layout = QVBoxLayout(calendario_tarjeta)
         calendario_layout.setContentsMargins(16, 14, 16, 14)
@@ -917,69 +843,6 @@ class DialogoConfiguracion(QDialog):
         scroll.setWidget(contenedor)
         marco.addWidget(scroll, 1)
         return pagina
-
-    def _actualizar_campos_ia(self, *_):
-        tipo = self.ia_tipo.currentData()
-        es_api = tipo == "compatible"
-        es_ollama = tipo == "ollama"
-        self.ia_lbl_ejecutable.setVisible(not es_api)
-        self.ia_ejecutable.setVisible(not es_api)
-        self.ia_ejecutable.setPlaceholderText(f"Ejecutable (por defecto: {tipo})")
-        self.ia_lbl_endpoint.setVisible(es_api)
-        self.ia_endpoint.setVisible(es_api)
-        self.ia_lbl_clave.setVisible(es_api)
-        self.ia_clave.setVisible(es_api)
-        self.ia_lbl_modelo.setVisible(es_api or es_ollama)
-        self.ia_modelo.setVisible(es_api or es_ollama)
-
-    def _guardar_y_probar_ia(self):
-        tipo = self.ia_tipo.currentData()
-        ejecutable = self.ia_ejecutable.text().strip() or tipo
-        endpoint = self.ia_endpoint.text().strip()
-        modelo = self.ia_modelo.text().strip()
-        carpeta = rutas.PLUGINS_PERSONALES / "ia"
-        ia.guardar_estado(carpeta, tipo, ejecutable, endpoint, modelo)
-        if tipo == "compatible":
-            clave = self.ia_clave.text().strip()
-            if clave:
-                try:
-                    credenciales.guardar("ia.compatible.key", clave)
-                except credenciales.ErrorCredencial as exc:
-                    QMessageBox.warning(self, "No pude guardar la clave", str(exc))
-                    return
-            clave = credenciales.leer("ia.compatible.key")
-            if not endpoint or not clave:
-                QMessageBox.warning(self, "Falta información", "Indica el endpoint y la clave API.")
-                return
-            try:
-                adaptador = ia.AdaptadorCompatible(endpoint, clave, modelo)
-            except ValueError as exc:
-                QMessageBox.warning(self, "Endpoint no permitido", str(exc))
-                return
-        else:
-            adaptador = ia.AdaptadorLocal(tipo, ejecutable, model=modelo)
-        trabajador = TrabajadorConexion(adaptador.responder, "Responde solo: listo")
-        trabajador.terminado.connect(self._al_probar_ia)
-        self._trabajador_conexion = trabajador
-        trabajador.start()
-
-    def _al_probar_ia(self, ok, texto):
-        if ok:
-            self._actualizar_badge(self.ia_badge, "estado_ok", f"Conectada · {self.ia_tipo.currentData()}")
-            QMessageBox.information(self, "IA", texto)
-        else:
-            self._actualizar_badge(self.ia_badge, "estado_off", "Error de conexión")
-            QMessageBox.information(self, "IA", f"No pude conectar: {texto}")
-
-    def _desconectar_ia(self):
-        ia.guardar_estado(rutas.PLUGINS_PERSONALES / "ia", "opencode", "opencode")
-        self.ia_clave.clear()
-        try:
-            credenciales.borrar("ia.compatible.key")
-        except Exception:
-            pass
-        self._actualizar_badge(self.ia_badge, "estado_off", "Sin configurar")
-        QMessageBox.information(self, "IA desconectada", "Quité la configuración local.")
 
     def _importar_json_google(self):
         from pathlib import Path
@@ -1828,17 +1691,6 @@ class DialogoConfiguracion(QDialog):
         ctx = TaskContext(tarea.id, self.config, lambda _t: None)
         tarea.configurar(ctx)
 
-    def _abrir_chat_ia(self):
-        from . import compositor_ia
-
-        carpeta = rutas.PLUGINS_PERSONALES / "ia"
-        manifest = None
-        try:
-            manifest = plugins.leer_manifest(carpeta)
-        except Exception:
-            pass
-        compositor_ia.abrir(carpeta=carpeta, manifest=manifest, parent=self)
-
     def _abrir_guia_plugin(self, id_plugin, titulo):
         from . import guia
 
@@ -1964,7 +1816,7 @@ class DialogoConfiguracion(QDialog):
         fila.addSpacing(12)
         texto = QLabel(
             f"<b>Pandex {__version__}</b><br>Una mascota que ordena tus cursos de Canvas, "
-            "convierte tu material a Markdown y conecta extensiones e IA opcionales. Todo en tu PC.")
+            "convierte tu material a Markdown y conecta Google Calendar y extensiones opcionales. Todo en tu PC.")
         texto.setWordWrap(True)
         fila.addWidget(texto, 1)
         caja.addLayout(fila)

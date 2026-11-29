@@ -1,4 +1,4 @@
-# 015 · Plan
+# 017 · Plan
 
 ## Enfoque
 
@@ -29,7 +29,7 @@ manifiestos y permisos en Configuración.
 Lo que no se toca:
 - credenciales reales de usuarios,
 - dependencias globales,
-- API de IA o Google hasta tener credenciales y permisos.
+- API de Google hasta tener credenciales y permisos.
 
 ## Medición
 

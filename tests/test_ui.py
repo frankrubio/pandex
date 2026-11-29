@@ -632,7 +632,7 @@ class EstiloAntigravityYTienda(unittest.TestCase):
         tema.animar_menu(menu)
         self.assertEqual([t for t in menu.findChildren(QTimer) if t.isActive()], [])
         menu.deleteLater()
-        for nombre in ("ia", "calendario", "tienda", "escudo"):
+        for nombre in ("calendario", "tienda", "escudo"):
             with self.subTest(icono=nombre):
                 self.assertFalse(iconos.icono(nombre).isNull())
 
@@ -660,29 +660,17 @@ class EstiloAntigravityYTienda(unittest.TestCase):
                 mock.patch.object(configuracion.rutas, "PLUGINS_PERSONALES", personal), \
                 mock.patch.object(mod_app, "PLUGINS_PERSONALES", personal):
             dlg = DialogoConfiguracion(self.config, [], al_cambiar_extensiones=lambda: cambios.append(1))
-            proveedores = [dlg.ia_tipo.itemData(i) for i in range(dlg.ia_tipo.count())]
-            for esperado in ("opencode", "antigravity", "claude", "codex", "gemini", "ollama", "compatible"):
-                self.assertIn(esperado, proveedores)
-
-            dlg.ia_tipo.setCurrentIndex(dlg.ia_tipo.findData("opencode"))
-            self.assertTrue(dlg.ia_endpoint.isHidden())
-            self.assertFalse(dlg.ia_ejecutable.isHidden())
-
-            dlg.ia_tipo.setCurrentIndex(dlg.ia_tipo.findData("compatible"))
-            self.assertFalse(dlg.ia_endpoint.isHidden())
-            self.assertFalse(dlg.ia_clave.isHidden())
-            self.assertTrue(dlg.ia_ejecutable.isHidden())
-
-            # Google Calendar, Codex Pets y Tienda presentes; Mi Depa retirado de Conexiones
+            # Google Calendar, Codex Pets y Tienda presentes; IA y Mi Depa retirados de Conexiones
             for attr in ("google_cliente", "google_secret", "cal_titulo", "cal_inicio", "cal_fin", "cal_id",
                          "cal_estado", "explorar_codex_btn",
                          "extensiones_lista", "extension_detalle", "extension_instalar", "extension_eliminar"):
                 self.assertTrue(hasattr(dlg, attr), f"Falta atributo {attr}")
-            for retirado in ("depa_int_1", "depa_int_2", "depa_int_3", "depa_yo", "depa_estado"):
+            for retirado in ("ia_tipo", "ia_badge", "ia_ejecutable", "ia_endpoint", "ia_clave", "ia_modelo",
+                             "depa_int_1", "depa_int_2", "depa_int_3", "depa_yo", "depa_estado"):
                 self.assertFalse(hasattr(dlg, retirado), f"Atributo retirado aún presente: {retirado}")
 
             # Tienda: filtros, búsqueda, tema oscuro y desactivar un plugin llama al callback
-            self.assertGreaterEqual(dlg.extensiones_lista.count(), 2)
+            self.assertGreaterEqual(dlg.extensiones_lista.count(), 1)
             ids_tienda = [
                 dlg.extensiones_lista.item(i).data(Qt.ItemDataRole.UserRole)["id"]
                 for i in range(dlg.extensiones_lista.count())
@@ -766,12 +754,9 @@ class EstiloAntigravityYTienda(unittest.TestCase):
             falsa_app.mascota.decir.assert_called_once()
             dlg.deleteLater()
 
-    def test_configurar_canvas_en_configuracion_y_compositor_ia_y_guias(self):
-        """Configurar Canvas vive en Configuración → Tareas; IA usa compositor moderno; plugins tienen guías."""
-        from PyQt6.QtCore import QTimer
-
+    def test_configurar_canvas_en_configuracion_y_guias(self):
+        """Configurar Canvas vive en Configuración → Tareas y los plugins oficiales tienen guías."""
         from pandex import plugins, tareas as mod_tareas
-        from pandex.ui.compositor_ia import DialogoCompositorIA
         from pandex.ui.configuracion import DialogoConfiguracion
         from pandex.ui.guia import DialogoGuia
 
@@ -791,28 +776,13 @@ class EstiloAntigravityYTienda(unittest.TestCase):
         self.assertTrue(hasattr(dlg, "extension_guia"))
         dlg.deleteLater()
 
-        # 2. Compositor de IA estilo ChatGPT Desktop (0 timers en reposo, sugerencias, envío)
-        chat = DialogoCompositorIA(carpeta=personal / "ia")
-        self.assertFalse(chat.btn_enviar.isEnabled())
-        chat._usar_sugerencia("Explica recursion")
-        self.assertTrue(chat.btn_enviar.isEnabled())
-        self.assertEqual([t for t in chat.findChildren(QTimer) if t.isActive()], [])
-        self.assertFalse(chat.grab().isNull())
-        chat.deleteLater()
-
-        # 3. Guías paso a paso embebidas en cada conector oficial
+        # 2. Guía paso a paso embebida en el conector oficial de Google Calendar
         guia_cal = plugins.leer_guia(personal, "calendar_google")
-        guia_ia = plugins.leer_guia(personal, "ia")
         self.assertIn("Google Cloud Console", guia_cal)
         self.assertIn("App de escritorio", guia_cal)
-        self.assertIn("API compatible", guia_ia)
         visor = DialogoGuia("Google Calendar", guia_cal)
         self.assertFalse(visor.grab().isNull())
         visor.deleteLater()
-
-        # 4. Plantilla de IA ya no usa el antiguo QInputDialog
-        self.assertNotIn("QInputDialog", (personal / "ia" / "ia.py").read_text(encoding="utf-8"))
-        self.assertIn("compositor_ia", (personal / "ia" / "ia.py").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

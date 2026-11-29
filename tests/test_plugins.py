@@ -120,12 +120,12 @@ class Manifiestos(unittest.TestCase):
             self.assertTrue((destino / "manifest.json").is_file())
 
     def test_sembrar_conectores_crea_plugins_fuera_del_repo(self):
-        """PLG-14/P5: siembra calendar_google e ia con docs MIT y sin imports pesados arriba."""
-        pesados = ("PyQt6", "pandex.ia", "pandex.calendar_google", "pandex.depa", "requests", "selenium")
+        """PLG-14/P5: siembra calendar_google con docs MIT y sin imports pesados arriba."""
+        pesados = ("PyQt6", "pandex.calendar_google", "pandex.depa", "requests", "selenium")
         with tempfile.TemporaryDirectory() as tmp:
             personal = Path(tmp) / "plugins_personales"
             sembrados = plugins.sembrar_conectores(personal)
-            self.assertEqual({p.name for p in sembrados}, {"calendar_google", "ia"})
+            self.assertEqual({p.name for p in sembrados}, {"calendar_google"})
             for carpeta in sembrados:
                 manifest = plugins.leer_manifest(carpeta)
                 self.assertTrue((carpeta / "README.md").is_file(), f"falta README.md en {carpeta.name}")
@@ -158,7 +158,7 @@ class TiendaYPermisos(unittest.TestCase):
             self.assertIsInstance(texto, str)
             self.assertTrue(texto.strip(), clave)
 
-        self.assertEqual(set(plugins.CATALOGO_OFICIAL), {"calendar_google", "ia"})
+        self.assertEqual(set(plugins.CATALOGO_OFICIAL), {"calendar_google"})
         for pid, entrada in plugins.CATALOGO_OFICIAL.items():
             self.assertEqual(entrada["id"], pid)
             self.assertEqual(entrada["propietario"], "frankrubio")
@@ -172,7 +172,7 @@ class TiendaYPermisos(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             personal = Path(tmp) / "plugins_personales"
             vacio = plugins.listar_tienda(personal)
-            self.assertEqual({x["id"] for x in vacio}, {"calendar_google", "ia"})
+            self.assertEqual({x["id"] for x in vacio}, {"calendar_google"})
             for item in vacio:
                 self.assertFalse(item["instalado"])
                 self.assertFalse(item["activo"])
@@ -182,17 +182,17 @@ class TiendaYPermisos(unittest.TestCase):
                 self.assertEqual(len(item["sha256"]), 64)
 
             # Instalar un oficial con versión antigua y un personal por ZIP
-            viejo = personal / "ia"
+            viejo = personal / "calendar_google"
             viejo.mkdir(parents=True)
             (viejo / "manifest.json").write_text(json.dumps({
-                "id": "ia",
-                "nombre": "Conectar una IA",
+                "id": "calendar_google",
+                "nombre": "Google Calendar",
                 "version": "0.9.0",
-                "entrada": "ia.py",
+                "entrada": "calendar_google.py",
                 "licencia": "MIT",
-                "permisos": ["ia.delegar"],
+                "permisos": ["red.google", "calendario.leer"],
             }), encoding="utf-8")
-            (viejo / "ia.py").write_text("class Task:\n    id = 'ia'\n", encoding="utf-8")
+            (viejo / "calendar_google.py").write_text("class Task:\n    id = 'calendar_google'\n", encoding="utf-8")
 
             zip_extra = Path(tmp) / "apuntes.zip"
             _crear_zip(zip_extra, {
@@ -211,11 +211,14 @@ class TiendaYPermisos(unittest.TestCase):
 
             lista = {x["id"]: x for x in plugins.listar_tienda(personal)}
             self.assertIn("apuntes_extra", lista)
-            self.assertTrue(lista["ia"]["instalado"])
-            self.assertTrue(lista["ia"]["activo"])
-            self.assertTrue(lista["ia"]["actualizable"])
-            self.assertEqual(lista["ia"]["version"], "0.9.0")
-            self.assertEqual(lista["ia"]["version_catalogo"], plugins.CATALOGO_OFICIAL["ia"]["version"])
+            self.assertTrue(lista["calendar_google"]["instalado"])
+            self.assertTrue(lista["calendar_google"]["activo"])
+            self.assertTrue(lista["calendar_google"]["actualizable"])
+            self.assertEqual(lista["calendar_google"]["version"], "0.9.0")
+            self.assertEqual(
+                lista["calendar_google"]["version_catalogo"],
+                plugins.CATALOGO_OFICIAL["calendar_google"]["version"],
+            )
 
             extra = lista["apuntes_extra"]
             self.assertTrue(extra["instalado"])
@@ -229,16 +232,19 @@ class TiendaYPermisos(unittest.TestCase):
         """PLG-06/PLG-08: instalar o actualizar oficial valida manifest, preserva estado.json y guarda sha256."""
         with tempfile.TemporaryDirectory() as tmp:
             personal = Path(tmp) / "plugins_personales"
-            destino = personal / "ia"
+            destino = personal / "calendar_google"
             destino.mkdir(parents=True)
-            (destino / "estado.json").write_text(json.dumps({"proveedor": "opencode"}), encoding="utf-8")
+            (destino / "estado.json").write_text(json.dumps({"calendar_id": "primary"}), encoding="utf-8")
 
-            info = plugins.instalar_del_catalogo("ia", personal)
-            self.assertEqual(info["id"], "ia")
+            info = plugins.instalar_del_catalogo("calendar_google", personal)
+            self.assertEqual(info["id"], "calendar_google")
             self.assertEqual(len(info["sha256"]), 64)
-            self.assertEqual(json.loads((destino / "estado.json").read_text(encoding="utf-8")), {"proveedor": "opencode"})
+            self.assertEqual(
+                json.loads((destino / "estado.json").read_text(encoding="utf-8")),
+                {"calendar_id": "primary"},
+            )
             registro = json.loads((personal / "registro.json").read_text(encoding="utf-8"))
-            self.assertEqual(registro["ia"]["sha256"], info["sha256"])
+            self.assertEqual(registro["calendar_google"]["sha256"], info["sha256"])
 
             with self.assertRaises(plugins.ErrorPaquete):
                 plugins.instalar_del_catalogo("inexistente", personal)
@@ -273,7 +279,7 @@ class TiendaYPermisos(unittest.TestCase):
             manifest = plugins.leer_manifest(oculto)
             self.assertTrue(manifest["oculto_en_tienda"])
             ids_tienda = {x["id"] for x in plugins.listar_tienda(personal)}
-            self.assertEqual(ids_tienda, {"calendar_google", "ia"})
+            self.assertEqual(ids_tienda, {"calendar_google"})
             self.assertNotIn("depa", ids_tienda)
 
             cargadas = {t.id: t for t in plugins.descubrir_personales(personal)}
@@ -302,19 +308,19 @@ class TiendaYPermisos(unittest.TestCase):
             personal = Path(tmp) / "plugins_personales"
             plugins.sembrar_conectores(personal)
             self.assertEqual(plugins.archivo_activos(personal), personal / "activos.json")
-            self.assertTrue(plugins.esta_activo(personal, "ia"))
+            self.assertTrue(plugins.esta_activo(personal, "calendar_google"))
 
-            plugins.cambiar_activo(personal, "ia", False)
-            self.assertFalse(plugins.esta_activo(personal, "ia"))
+            plugins.cambiar_activo(personal, "calendar_google", False)
+            self.assertFalse(plugins.esta_activo(personal, "calendar_google"))
             self.assertTrue((personal / "activos.json").is_file())
 
             cargadas = plugins.descubrir_personales(personal)
-            self.assertEqual({t.id for t in cargadas}, {"calendar_google"})
+            self.assertEqual({t.id for t in cargadas}, set())
 
-            plugins.cambiar_activo(personal, "ia", True)
-            self.assertTrue(plugins.esta_activo(personal, "ia"))
+            plugins.cambiar_activo(personal, "calendar_google", True)
+            self.assertTrue(plugins.esta_activo(personal, "calendar_google"))
             cargadas = plugins.descubrir_personales(personal)
-            self.assertEqual({t.id for t in cargadas}, {"calendar_google", "ia"})
+            self.assertEqual({t.id for t in cargadas}, {"calendar_google"})
 
     def test_actualizar_personal_conserva_estado_json(self):
         """PLG-06/PLG-09: actualizar_personal reemplaza el plugin y preserva estado.json."""
@@ -400,12 +406,12 @@ class TiendaYPermisos(unittest.TestCase):
         self.assertEqual([t.id for t in cargadas], ["bueno"])
 
     def test_conectores_sembrados_respetan_permisos_y_contrato(self):
-        """PLG-11/P5: conectores ia y calendar_google verifican permisos y funcionan."""
+        """PLG-11/P5: conector calendar_google verifica permisos y funciona."""
         with tempfile.TemporaryDirectory() as tmp:
             personal = Path(tmp) / "plugins_personales"
             plugins.sembrar_conectores(personal)
             tareas = {t.id: t for t in plugins.descubrir_personales(personal)}
-            self.assertEqual(set(tareas), {"calendar_google", "ia"})
+            self.assertEqual(set(tareas), {"calendar_google"})
 
             cal_t = tareas["calendar_google"]
             cal_t.plugin_manifest = {"id": "calendar_google", "permisos": ["red.google"]}
@@ -418,39 +424,6 @@ class TiendaYPermisos(unittest.TestCase):
             self.assertTrue(res_cal["ok"])
             self.assertIn("1 evento", res_cal["resumen"])
             self.assertIn("Clase", res_cal["informe"])
-
-            ia_t = tareas["ia"]
-            ia_t.plugin_manifest = {"id": "ia", "permisos": []}
-            with self.assertRaises(plugins.ErrorPermisoPlugin):
-                ia_t.run(SimpleNamespace(entrada="Hola"))
-
-            # Con permisos válidos, IA local y compatible funcionan según estado.json
-            ia_t.plugin_manifest = dict(plugins.CATALOGO_OFICIAL["ia"])
-            from pandex import credenciales, ia as mod_ia
-
-            fake_resp = mock.Mock(ok=True, texto="listo", error="")
-            (personal / "ia" / "estado.json").write_text(json.dumps({
-                "proveedor": "opencode",
-                "ejecutable": "opencode",
-            }), encoding="utf-8")
-            with mock.patch.object(mod_ia, "AdaptadorLocal") as local_cls:
-                local_cls.return_value.responder.return_value = fake_resp
-                res_local = ia_t.run(SimpleNamespace(entrada="Di listo"))
-            self.assertTrue(res_local["ok"])
-
-            (personal / "ia" / "estado.json").write_text(json.dumps({
-                "proveedor": "compatible",
-                "endpoint": "https://api.openai.com/v1/chat/completions",
-                "model": "gpt-4o-mini",
-            }), encoding="utf-8")
-            with mock.patch.object(credenciales, "leer", return_value="sk-prueba") as leer_key, \
-                    mock.patch.object(mod_ia, "AdaptadorCompatible") as adapt_cls:
-                adapt_cls.return_value.responder.return_value = fake_resp
-                res = ia_t.run(SimpleNamespace(entrada="Di listo"))
-            self.assertTrue(res["ok"])
-            self.assertEqual(res["informe"], "listo")
-            if not hasattr(mod_ia, "crear_adaptador_desde_estado"):
-                leer_key.assert_called_with("ia.compatible.key")
 
     def test_zip_mayor_al_limite_y_enlaces_simbolicos_se_rechazan(self):
         """PLG-04: ZIP mayor al límite o con enlaces simbólicos se rechaza sin escribir destino."""

@@ -61,6 +61,8 @@ OBSOLETOS = (
     "assets/rusty/spritesheet.png",
     "assets/panda_robot/spritesheet.png",
     "pandex/canvas/firefox.py",
+    "pandex/ia.py",
+    "pandex/ui/compositor_ia.py",
 )
 
 

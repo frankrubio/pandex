@@ -128,8 +128,7 @@ class Red(unittest.TestCase):
         from pandex import red
 
         self.assertIn("accounts.google.com", red.GOOGLE)
-        self.assertIn("api.openai.com", red.PROVEEDORES_IA)
-        self.assertIn("api.deepseek.com", red.PROVEEDORES_IA)
+        self.assertIn("drive.google.com", red.GOOGLE_DRIVE)
         sufijos = (".supabase.co", ".vercel.app", "exacto.ejemplo.com")
         for url in ("https://abc.supabase.co/rest/v1", "https://mi-app.vercel.app/", "https://exacto.ejemplo.com/a"):
             with self.subTest(ok=url):

@@ -23,11 +23,9 @@ _UNIDAD_WIN_RE = re.compile(r"^[A-Za-z]:")
 PERMISOS = frozenset({
     "red.departamento",
     "red.google",
-    "red.proveedor_ia",
     "datos.tareas",
     "calendario.leer",
     "calendario.escribir",
-    "ia.delegar",
     "avisos.locales",
     "almacenamiento.plugin",
 })
@@ -35,11 +33,9 @@ PERMISOS = frozenset({
 DESCRIPCION_PERMISOS = {
     "red.departamento": "Conectarse al servicio autorizado de Mi Depa.",
     "red.google": "Conectarse a Google Calendar con OAuth oficial.",
-    "red.proveedor_ia": "Conectarse al proveedor de IA configurado.",
     "datos.tareas": "Leer datos de tareas permitidas en Pandex.",
     "calendario.leer": "Consultar eventos de Google Calendar.",
     "calendario.escribir": "Crear o editar eventos en Google Calendar solo con tu confirmación.",
-    "ia.delegar": "Enviar tareas al proveedor de IA autorizado.",
     "avisos.locales": "Mostrar avisos locales en Pandex.",
     "almacenamiento.plugin": "Guardar su configuración propia dentro de su carpeta personal.",
 }
@@ -54,18 +50,6 @@ CATALOGO_OFICIAL = {
         "propietario": "frankrubio",
         "licencia": "MIT",
         "permisos": ["red.google", "calendario.leer", "calendario.escribir", "almacenamiento.plugin"],
-        "estado": "aprobado",
-        "origen": "oficial",
-    },
-    "ia": {
-        "id": "ia",
-        "nombre": "Conectar una IA",
-        "version": "1.0.0",
-        "entrada": "ia.py",
-        "descripcion": "Delega tareas a OpenCode, Antigravity u otra IA local o compatible.",
-        "propietario": "frankrubio",
-        "licencia": "MIT",
-        "permisos": ["red.proveedor_ia", "ia.delegar", "almacenamiento.plugin"],
         "estado": "aprobado",
         "origen": "oficial",
     },
@@ -478,85 +462,6 @@ _CODIGO_CALENDAR = '''class Task:
             return {"ok": False, "resumen": str(exc)}
 '''
 
-_CODIGO_IA = '''class Task:
-    id = "ia"
-    nombre = "Delegar a una IA"
-    descripcion = "Abre el chat rápido con la IA conectada."
-    icono = "ia"
-    programable = False
-
-    def preparar(self, ctx):
-        from pathlib import Path
-        from pandex import plugins
-        from pandex.ui import compositor_ia
-
-        manifest = getattr(self, "plugin_manifest", None)
-        if manifest is None:
-            manifest = plugins.leer_manifest(Path(__file__).resolve().parent)
-        plugins.exigir_permiso(manifest, "ia.delegar")
-        return compositor_ia.abrir(carpeta=Path(__file__).resolve().parent, manifest=manifest)
-
-    def run(self, ctx):
-        import inspect
-        from pathlib import Path
-        from pandex import plugins
-
-        manifest = getattr(self, "plugin_manifest", None)
-        if manifest is None:
-            manifest = plugins.leer_manifest(Path(__file__).resolve().parent)
-        plugins.exigir_permiso(manifest, "ia.delegar")
-
-        from pandex import credenciales, ia
-        from pandex.rutas import PLUGINS_PERSONALES
-
-        carpeta = Path(__file__).resolve().parent
-        estado = ia.leer_estado(carpeta)
-        if not estado:
-            alterno = Path(PLUGINS_PERSONALES) / "ia"
-            estado = ia.leer_estado(alterno)
-            if estado:
-                carpeta = alterno
-
-        proveedor = estado.get("proveedor", "opencode")
-        if proveedor == "compatible":
-            plugins.exigir_permiso(manifest, "red.proveedor_ia")
-
-        prompt = getattr(ctx, "entrada", None)
-        if not isinstance(prompt, str) or not prompt.strip():
-            return {"ok": False, "resumen": "Indica qué quieres pedirle a la IA."}
-
-        try:
-            crear = getattr(ia, "crear_adaptador_desde_estado", None)
-            if callable(crear):
-                params = list(inspect.signature(crear).parameters)
-                if not params:
-                    adaptador = crear()
-                elif params[0] in ("carpeta", "ruta", "directorio"):
-                    adaptador = crear(carpeta)
-                else:
-                    adaptador = crear(estado)
-            elif proveedor == "compatible":
-                endpoint = estado.get("endpoint", "")
-                clave = credenciales.leer("ia.compatible.key") or ""
-                modelo = estado.get("model", "")
-                if not endpoint or not clave:
-                    return {"ok": False, "resumen": "Falta el endpoint o la clave API de la IA compatible."}
-                adaptador = ia.AdaptadorCompatible(endpoint, clave, modelo)
-            else:
-                ejecutable = estado.get("ejecutable", "") or proveedor
-                adaptador = ia.AdaptadorLocal(proveedor, ejecutable)
-
-            resultado = ia.delegar(prompt, adaptador=adaptador)
-        except plugins.ErrorPermisoPlugin:
-            raise
-        except Exception as exc:
-            return {"ok": False, "resumen": str(exc)}
-
-        if not resultado.ok:
-            return {"ok": False, "resumen": resultado.error}
-        return {"ok": True, "resumen": "La IA respondió.", "informe": resultado.texto}
-'''
-
 _GUIA_CALENDAR = """# Guía: Conectar Google Calendar en Pandex
 
 Consulta tus eventos próximos en formato de 12 horas y crea o actualiza recordatorios **siempre con tu confirmación previa**.
@@ -593,48 +498,11 @@ Consulta tus eventos próximos en formato de 12 horas y crea o actualiza recorda
 - **Quiero desconectar mi cuenta**: pulsa **Desconectar** en *Configuración → Conexiones → Google Calendar*. Borra los tokens locales al instante.
 """
 
-_GUIA_IA = """# Guía: Conectar una IA en Pandex
-
-Usa el chat rápido estilo escritorio desde **Delegar a una IA** (menú de la mascota) o desde **Configuración → Conexiones → Inteligencia artificial**.
-
-## Opción A: Herramienta local (CLI, sin enviar claves a terceros)
-
-1. Instala cualquiera de las CLIs compatibles en tu equipo:
-   - `opencode`, `antigravity`, `claude` (Claude Code), `codex`, `gemini` o `ollama`.
-2. Abre **Configuración → Conexiones → Inteligencia artificial**.
-3. Elige tu herramienta en el selector (en Ollama puedes indicar también el modelo, p. ej. `llama3.2`).
-4. Pulsa **Guardar y probar**. Pandex ejecuta el binario directamente sin abrir intérprete de comandos (`shell=False`).
-
-## Opción B: API compatible (OpenAI, Anthropic, Gemini, Groq, DeepSeek, OpenRouter, xAI)
-
-1. Elige **API compatible** en *Configuración → Conexiones → Inteligencia artificial*.
-2. Indica el endpoint oficial aprobado (por ejemplo `https://api.openai.com/v1/chat/completions`, `https://api.anthropic.com/v1/messages`, `https://generativelanguage.googleapis.com/v1beta/models`, `https://api.groq.com/openai/v1/chat/completions`).
-3. Escribe el modelo y pega tu **Clave API** (se guarda únicamente en el almacén seguro del sistema, nunca en `config.json` ni en Git).
-4. Pulsa **Guardar y probar**.
-
-## Uso diario y seguridad
-
-- Abre **Delegar a una IA** desde el menú de la mascota: escribe tu consulta (`Enter` envía, `Shift+Enter` agrega línea) o usa las sugerencias rápidas.
-- Puedes cambiar de proveedor en cualquier momento desde la barra superior del chat.
-- Pandex bloquea automáticamente pedidos destructivos (`CON-05`) y valida que el endpoint pertenezca a un proveedor aprobado.
-
-## Permisos
-
-- `ia.delegar`: enviar tu consulta al adaptador elegido.
-- `red.proveedor_ia`: conectar con el endpoint HTTP aprobado en modo API compatible.
-- `almacenamiento.plugin`: guardar el proveedor y modelo elegidos en `estado.json`.
-"""
-
 _PLANTILLAS_CONECTORES = {
     "calendar_google": {
         "codigo": _CODIGO_CALENDAR,
         "readme": _GUIA_CALENDAR,
         "changelog": "# Historial\n\n## 1.0.0\n\n- Conector oficial inicial de Google Calendar con OAuth PKCE y guía paso a paso.\n",
-    },
-    "ia": {
-        "codigo": _CODIGO_IA,
-        "readme": _GUIA_IA,
-        "changelog": "# Historial\n\n## 1.0.0\n\n- Conector oficial con compositor de chat moderno, CLI locales, API compatible y guía paso a paso.\n",
     },
 }
 
@@ -709,7 +577,7 @@ def instalar_del_catalogo(id_plugin, carpeta):
 
 
 def sembrar_conectores(carpeta):
-    """Crea los plugins oficiales (calendar_google, ia) fuera de Git sin sobreescribir los ya instalados."""
+    """Crea los plugins oficiales (calendar_google) fuera de Git sin sobreescribir los ya instalados."""
     carpeta = Path(carpeta)
     carpeta.mkdir(parents=True, exist_ok=True)
     registro = _leer_json_dict(_archivo_registro(carpeta))
@@ -728,16 +596,10 @@ def sembrar_conectores(carpeta):
                 if 'schedule = "*/30 * * * *"' in actual:
                     ruta.write_text(contenido, encoding="utf-8")
                     registro.pop(id_plugin, None)
-            elif id_plugin == "ia" and nombre.endswith(".py"):
-                # actualizar el viejo QInputDialog al compositor estilo ChatGPT Desktop
-                actual = ruta.read_text(encoding="utf-8")
-                if "QInputDialog" in actual:
-                    ruta.write_text(contenido, encoding="utf-8")
-                    registro.pop(id_plugin, None)
             elif nombre == "README.md":
                 # reemplazar el README mínimo inicial por la guía paso a paso completa
                 actual = ruta.read_text(encoding="utf-8")
-                if "## Paso 1:" not in actual and "## Opción A:" not in actual and len(actual) < 600:
+                if "## Paso 1:" not in actual and len(actual) < 600:
                     ruta.write_text(contenido, encoding="utf-8")
                     registro.pop(id_plugin, None)
         if id_plugin not in registro:

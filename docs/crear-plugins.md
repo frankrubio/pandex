@@ -42,18 +42,15 @@ mi_plugin/
 |---|---|
 | `red.departamento` | Comunicarse con un servicio autorizado de departamento |
 | `red.google` | Conectar con Google mediante OAuth oficial (`calendar_google`) |
-| `red.proveedor_ia` | Consultar un endpoint aprobado en modo API compatible |
 | `datos.tareas` | Leer o actualizar datos de tareas permitidas |
 | `calendario.leer` | Consultar eventos de Google Calendar |
 | `calendario.escribir` | Crear o actualizar eventos solo con confirmación explícita |
-| `ia.delegar` | Enviar tareas al adaptador de IA autorizado |
 | `avisos.locales` | Mostrar avisos dentro de Pandex |
 | `almacenamiento.plugin` | Guardar estado no secreto (`estado.json`) en `DATOS/plugins_personales/<id>` |
 
 ## Guías oficiales incluidas
 
 - [Conectar Google Calendar](guia-google-calendar.md)
-- [Conectar una IA (CLI y API)](guia-ia.md)
 
 ## Enviar un plugin al catálogo oficial
 

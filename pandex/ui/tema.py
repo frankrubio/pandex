@@ -119,10 +119,6 @@ QLabel[rol="titulo"] {{
     font-family: "{FUENTE_TITULO}", "Inter", "Segoe UI", "Noto Sans", sans-serif;
     font-size: 16.5pt; font-weight: 700;
 }}
-QLabel[rol="hero"] {{
-    font-family: "{FUENTE_TITULO}", "Inter", "Segoe UI", "Noto Sans", sans-serif;
-    font-size: 19pt; font-weight: 600;
-}}
 QLabel[rol="subtitulo"], QLabel[rol="suave"] {{ color: {c['texto_suave']}; }}
 QLabel[rol="seccion"] {{ color: {c['texto_suave']}; font-size: 8.5pt; font-weight: 600; }}
 QLabel[rol="nota"] {{ color: {c['texto_suave']}; font-size: 8.5pt; }}
@@ -167,18 +163,6 @@ QFrame[rol="tarjeta"], QGroupBox {{
 }}
 QFrame[rol="tarjeta"]:hover {{
     border-color: {c['borde_fuerte']};
-}}
-QFrame[rol="compositor"] {{
-    background: {c['superficie_2']}; border: 1px solid {c['borde_fuerte']}; border-radius: 22px;
-}}
-QFrame[rol="compositor"]:hover {{
-    border-color: {c['texto_suave']};
-}}
-QFrame[rol="burbuja_usuario"] {{
-    background: {c['superficie_2']}; border: none; border-radius: 18px;
-}}
-QFrame[rol="burbuja_ia"] {{
-    background: transparent; border: none;
 }}
 QFrame[rol="fila_checklist"] {{
     background: transparent; border: 1px solid transparent; border-radius: 12px;
@@ -228,26 +212,6 @@ QPushButton[rol="sutil"] {{
 QPushButton[rol="sutil"]:hover {{
     background: {c['superficie_2']}; color: {c['texto']};
 }}
-QPushButton[rol="sugerencia"] {{
-    background: {c['superficie']}; color: {c['texto']};
-    border: 1px solid {c['borde']}; border-radius: 16px;
-    padding: 8px 14px; min-height: 20px; font-size: 9.5pt; text-align: left;
-}}
-QPushButton[rol="sugerencia"]:hover {{
-    background: {c['superficie_2']}; border-color: {c['borde_fuerte']};
-}}
-QPushButton[rol="enviar"] {{
-    background: {c['acento']}; color: {c['sobre_acento']};
-    border: none; border-radius: 17px;
-    min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px;
-    padding: 0px; font-size: 13pt; font-weight: 700;
-}}
-QPushButton[rol="enviar"]:hover {{
-    background: {c['acento_hover']};
-}}
-QPushButton[rol="enviar"]:disabled {{
-    background: {c['borde']}; color: {c['texto_suave']};
-}}
 
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QTimeEdit, QPlainTextEdit, QTextEdit {{
     background: {c['superficie_2']}; border: 1px solid {c['borde']}; border-radius: 14px;
@@ -255,9 +219,6 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QTimeEdit, QPlainTextEdit, QText
 }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QTimeEdit:focus,
 QPlainTextEdit:focus, QTextEdit:focus {{ border: 1px solid {c['borde_fuerte']}; background: {c['superficie']}; }}
-QPlainTextEdit[rol="compositor_texto"], QPlainTextEdit[rol="compositor_texto"]:focus {{
-    background: transparent; border: none; border-radius: 0px; padding: 6px 4px;
-}}
 QTextBrowser[rol="guia"] {{
     background: {c['superficie']}; border: 1px solid {c['borde']}; border-radius: 16px;
     padding: 14px 18px;

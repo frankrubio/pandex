@@ -7,7 +7,7 @@
 <p align="center">
   <b>Rusty, un panda rojo en tu escritorio</b>, baja el material de tus cursos de <b>Canvas</b>,
   lo ordena por semanas, convierte tus PDFs y diapositivas a <b>Markdown</b> y se conecta opcionalmente
-  con <b>Google Calendar</b>, <b>IA</b> y personajes de <b>Codex Pets</b>.<br>
+  con <b>Google Calendar</b> y personajes de <b>Codex Pets</b>.<br>
   Gratis, liviano y todo en tu PC.
 </p>
 
@@ -129,9 +129,8 @@ paso? Lee [la guía de la primera vez](docs/ayuda.md#qué-vas-a-ver-la-primera-v
   convertiste.
 - **Clic derecho → Comprimir carpeta**: crea un `.zip` listo para subir a un drive y, si
   tienes Ghostscript, aligera los PDF. Tus archivos originales no se tocan.
-- **Clic derecho → Delegar a una IA**: abre un chat rápido estilo ChatGPT Desktop conectado a tu herramienta local (`opencode`, `antigravity`, `claude`, `codex`, `gemini`, `ollama`) o API compatible ([ver guía de IA](docs/guia-ia.md)).
 - **Clic derecho → Descargar personajes (Codex Pets)…**: explora y descarga sprites de `codex-pets.net` directo en Pandex sin abrir el navegador.
-- **Clic derecho → Configuración**: apariencia, horarios, **Configurar Canvas…** (en *Tareas*), **Conexiones** ([guía de Google Calendar](docs/guia-google-calendar.md) e [IA](docs/guia-ia.md)) y **Extensiones** (tienda segura de plugins con permisos y SHA-256).
+- **Clic derecho → Configuración**: apariencia, horarios, **Configurar Canvas…** (en *Tareas*), **Conexiones** ([guía de Google Calendar](docs/guia-google-calendar.md)) y **Extensiones** (tienda segura de plugins con permisos y SHA-256).
 - **Clic** sobre Rusty para saludarlo. **Arrástralo** para moverlo.
 
 <p align="center">
@@ -176,12 +175,12 @@ En **Configuración → Comportamiento**:
 **Más dudas y errores frecuentes** (con lo que significa cada mensaje de Rusty): [docs/ayuda.md](docs/ayuda.md).
 
 **Tu privacidad:** todo pasa en tu PC. Pandex solo se conecta con tu Canvas, con GitHub al
-buscar actualizaciones, y con Google Calendar, Codex Pets o tu proveedor de IA únicamente cuando tú
+buscar actualizaciones, y con Google Calendar o Codex Pets únicamente cuando tú
 lo activas. Sin servidores propios ni telemetría. Qué guarda y dónde:
 [docs/privacidad.md](docs/privacidad.md).
 
 **Guías paso a paso:** [Google Calendar](docs/guia-google-calendar.md) ·
-[Conectar una IA](docs/guia-ia.md) · [Crear plugins](docs/crear-plugins.md) ·
+[Crear plugins](docs/crear-plugins.md) ·
 [Ayuda y errores frecuentes](docs/ayuda.md).
 
 ---

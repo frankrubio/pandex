@@ -323,7 +323,7 @@ class Confirmar(unittest.TestCase):
         codigo = (
             "import json, sys, pandex.app\n"
             "pesados = ('keyring', 'requests', 'selenium', 'PIL', 'cryptography', 'markitdown',\n"
-            "           'pandex.ui.configuracion', 'pandex.ui.actualizacion', 'pandex.ia', 'pandex.calendar_google')\n"
+            "           'pandex.ui.configuracion', 'pandex.ui.actualizacion', 'pandex.calendar_google')\n"
             "print(json.dumps([m for m in pesados if m in sys.modules]))\n"
         )
         salida = subprocess.check_output([sys.executable, "-c", codigo], text=True).strip()
