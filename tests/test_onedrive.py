@@ -17,7 +17,7 @@ class ConDatosTemporales(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="pandex-od-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         for nombre, valor in (("CONF", self.tmp / "rclone.conf"), ("CUENTAS", self.tmp / "onedrive.json"),
-                              ("DATOS", self.tmp)):
+                              ("DATOS", self.tmp), ("WINDOWS", False)):
             parche = mock.patch.object(od, nombre, valor)
             parche.start()
             self.addCleanup(parche.stop)
@@ -449,7 +449,7 @@ class RemotosDeUsuario(ConDatosTemporales):
             self.assertIsNone(od.asegurar(self.casa / "OneDrive" / "Cursos"))
 
 
-@unittest.skipUnless(shutil.which("rclone") and shutil.which("fusermount3") and os.path.exists("/dev/fuse"),
+@unittest.skipUnless(not od.WINDOWS and shutil.which("rclone") and shutil.which("fusermount3") and os.path.exists("/dev/fuse"),
                      "hace falta rclone y FUSE")
 class MontajeReal(ConDatosTemporales):
     """Con una «nube» que en realidad es otra carpeta: monta, escribe, sube y desmonta."""
@@ -484,7 +484,7 @@ if __name__ == "__main__":
 import tests.test_canvas_sincronizar as _sincronizar  # noqa: E402  (módulo: no repite sus pruebas aquí)
 
 
-@unittest.skipUnless(shutil.which("rclone") and shutil.which("fusermount3") and os.path.exists("/dev/fuse"),
+@unittest.skipUnless(not od.WINDOWS and shutil.which("rclone") and shutil.which("fusermount3") and os.path.exists("/dev/fuse"),
                      "hace falta rclone y FUSE")
 class SincronizarDentroDeOneDrive(_sincronizar.ConfiguracionClasica):
     """Las mismas pruebas de «Sincronizar Canvas», con la carpeta de cursos dentro de un
