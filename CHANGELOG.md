@@ -14,14 +14,26 @@ cuando buscas actualizaciones desde el menú.
 - **Galería directa de Codex Pets.** Explora, filtra y descarga personajes de `codex-pets.net`
   directo en Pandex sin abrir el navegador, con catálogo curado sin conexión, caché acotada de
   miniaturas (máx. 60) y aplicación inmediata desde Apariencia o el menú.
-- **Google Calendar y guía integrada.** Página *Conexiones* con OAuth PKCE para Google Calendar
-  (formato de 12 horas), confirmación antes de crear o actualizar eventos y guía paso a paso en
-  `docs/guia-google-calendar.md` legible dentro de Pandex con **Ver guía**.
+- **Google Calendar (Beta — recomendable todavía no usarla) y guía integrada.** Página
+  *Conexiones* con OAuth PKCE para Google Calendar (formato de 12 horas), confirmación antes de
+  crear o actualizar eventos y guía paso a paso en `docs/guia-google-calendar.md` legible dentro
+  de Pandex con **Ver guía**. Sigue en fase **Beta** (en pruebas): es recomendable todavía no
+  usarla para uso diario.
 - **Tienda segura de plugins y extensiones.** Búsqueda, filtros por estado/origen, revisión de
   permisos y huella SHA-256 antes de instalar o actualizar, activación/desactivación y recarga
   automática de tareas.
 - **Arranque más liviano.** El conector de Google Calendar no fuerza un horario fijo cada 30 min:
-  APScheduler y su hilo solo se cargan si tú programas una tarea.
+  APScheduler y su hilo solo se cargan si tú programas una tarea, y `Configuración → Conexiones`
+  no carga `keyring` cuando Calendar no está conectado.
+- **Cuentas activas de `rclone` en Linux adaptadas a tu carpeta y sin estorbo.** En Linux,
+  *Configuración → OneDrive y Drive* detecta los remotos activos de tu `rclone` y su carpeta real
+  (por ejemplo `~/mi-drive` o `~/OneDrive`) sin crear carpetas ni perfiles duplicados y sin tocar tu
+  `rclone.conf`. No los monta al iniciar sesión: solo bajo demanda cuando una tarea usa esa carpeta
+  (o cuando pulsas *Montar*), y tanto *Configuración* como el aviso de conexión pasan detrás del
+  navegador mientras inicias sesión (en Windows las nubes siguen usándose directo como carpeta).
+- **Google Drive más seguro y sin colisiones.** Valida cada redirección HTTP para no filtrar cookies
+  fuera de Google, acota la lectura HTML en streaming y evita perder o re-descargar enlaces de Drive
+  cuando dos archivos comparten nombre o ya existen en disco.
 
 ## 2.8.0
 

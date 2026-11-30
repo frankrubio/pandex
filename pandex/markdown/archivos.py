@@ -68,6 +68,31 @@ def raices(extra=()):
     """
     casa = Path(os.environ.get("USERPROFILE") or Path.home())
     salida = [(etiqueta, Path(ruta)) for etiqueta, ruta in extra if ruta and Path(ruta).is_dir()]
+    vistas = {r.resolve() for _, r in salida}
+
+    def agregar(etiqueta, ruta):
+        if not ruta:
+            return
+        try:
+            p = Path(ruta)
+            if p.is_dir():
+                clave = p.resolve()
+                if clave not in vistas:
+                    vistas.add(clave)
+                    salida.append((etiqueta, p))
+        except OSError:
+            pass
+
+    try:
+        from .. import onedrive, rutas
+
+        if not rutas.WINDOWS:
+            for c in onedrive.cuentas():
+                agregar(f"{onedrive.SERVICIOS.get(c.servicio, 'Nube')} · {c.nombre}", c.ruta)
+            for r in onedrive.remotos_rclone_usuario():
+                agregar(f"{onedrive.SERVICIOS.get(r.servicio, 'Nube')} · {r.remoto}", r.carpeta_montada or r.carpeta_sugerida)
+    except Exception:
+        pass
     try:
         onedrives = sorted(
             (d for d in casa.iterdir() if d.name.startswith("OneDrive - ") and d.is_dir()),
@@ -77,9 +102,9 @@ def raices(extra=()):
         onedrives = []
     for d in onedrives:
         institucion = d.name.removeprefix("OneDrive - ")
-        salida.append((f"OneDrive institucional · {institucion}", d))
+        agregar(f"OneDrive institucional · {institucion}", d)
     if (casa / "OneDrive").is_dir():
-        salida.append(("OneDrive personal", casa / "OneDrive"))
+        agregar("OneDrive personal", casa / "OneDrive")
     # el Escritorio puede estar dentro de OneDrive (copia de seguridad de carpetas)
     # (en Linux en español se llaman Escritorio, Descargas y Documentos)
     def primera(*nombres):

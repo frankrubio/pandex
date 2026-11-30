@@ -8,6 +8,7 @@ existe, se crea con los valores de abajo; cada tarea guarda lo suyo en
 import copy
 import json
 import os
+import threading
 from datetime import datetime
 
 from .log import get_logger
@@ -149,6 +150,7 @@ class Config:
     """
 
     def __init__(self, ruta=CONFIG_FILE, copia=...):
+        self._candado = threading.Lock()
         self.ruta = ruta
         self.copia = (COPIA_BUENA if ruta == CONFIG_FILE else None) if copia is ... else copia
         self.datos = copy.deepcopy(DEFAULTS)
@@ -210,17 +212,18 @@ class Config:
             log.warning("no pude guardar la copia de la configuración: %s", exc)
 
     def guardar(self):
-        self.ruta.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.ruta.with_suffix(".json.tmp")
-        datos = self.datos
-        if _es_de_fabrica(datos.get("mascota", {}).get("spritesheet")):
-            # el de fábrica no se guarda: así una actualización del personaje sí te llega
-            datos = {**datos, "mascota": {k: v for k, v in datos["mascota"].items() if k != "spritesheet"}}
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(datos, fh, indent=2, ensure_ascii=False)
-            fh.flush()
-            os.fsync(fh.fileno())  # ROB-03: un corte de luz no deja el archivo vacío
-        tmp.replace(self.ruta)
+        with self._candado:
+            self.ruta.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.ruta.with_suffix(".json.tmp")
+            datos = self.datos
+            if _es_de_fabrica(datos.get("mascota", {}).get("spritesheet")):
+                # el de fábrica no se guarda: así una actualización del personaje sí te llega
+                datos = {**datos, "mascota": {k: v for k, v in datos["mascota"].items() if k != "spritesheet"}}
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(datos, fh, indent=2, ensure_ascii=False)
+                fh.flush()
+                os.fsync(fh.fileno())  # ROB-03: un corte de luz no deja el archivo vacío
+            tmp.replace(self.ruta)
 
     @property
     def mascota(self):

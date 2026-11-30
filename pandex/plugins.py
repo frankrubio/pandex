@@ -31,7 +31,7 @@ PERMISOS = frozenset({
 })
 
 DESCRIPCION_PERMISOS = {
-    "red.departamento": "Conectarse al servicio autorizado de Mi Depa.",
+    "red.departamento": "Conectarse a un servicio web propio autorizado por el usuario.",
     "red.google": "Conectarse a Google Calendar con OAuth oficial.",
     "datos.tareas": "Leer datos de tareas permitidas en Pandex.",
     "calendario.leer": "Consultar eventos de Google Calendar.",
@@ -43,10 +43,10 @@ DESCRIPCION_PERMISOS = {
 CATALOGO_OFICIAL = {
     "calendar_google": {
         "id": "calendar_google",
-        "nombre": "Google Calendar",
+        "nombre": "Google Calendar (Beta)",
         "version": "1.0.0",
         "entrada": "calendar_google.py",
-        "descripcion": "Consulta Google Calendar y crea eventos solo con autorización.",
+        "descripcion": "En fase Beta (en pruebas; recomendable todavía no usarla). Consulta Google Calendar y crea eventos solo con autorización.",
         "propietario": "frankrubio",
         "licencia": "MIT",
         "permisos": ["red.google", "calendario.leer", "calendario.escribir", "almacenamiento.plugin"],
@@ -56,6 +56,7 @@ CATALOGO_OFICIAL = {
 }
 
 MAX_PAQUETE = 100 * 1024 * 1024
+MAX_ARCHIVOS_ZIP = 200
 
 _MIT_LICENSE = """MIT License
 
@@ -273,6 +274,8 @@ def instalar_zip(ruta_zip, destino):
     try:
         with zipfile.ZipFile(ruta_zip) as zf:
             archivos = zf.infolist()
+            if len(archivos) > MAX_ARCHIVOS_ZIP:
+                raise ErrorPaquete(f"El paquete tiene demasiados archivos (máximo {MAX_ARCHIVOS_ZIP})")
             if any(a.file_size < 0 for a in archivos) or sum(a.file_size for a in archivos) > MAX_PAQUETE:
                 raise ErrorPaquete("El paquete pesa más de 100 MB")
             destino.mkdir(parents=True, exist_ok=True)
@@ -302,6 +305,15 @@ def instalar_zip(ruta_zip, destino):
                         salida.write(bloque)
     except zipfile.BadZipFile as exc:
         raise ErrorPaquete("El archivo no es un ZIP válido") from exc
+
+    if not (destino / "manifest.json").is_file():
+        visibles = [p for p in destino.iterdir() if not p.name.startswith(".") and p.name != "__MACOSX"]
+        if len(visibles) == 1 and visibles[0].is_dir() and (visibles[0] / "manifest.json").is_file():
+            temporal_raiz = destino / f".pandex_unwrap_{id(visibles)}"
+            visibles[0].rename(temporal_raiz)
+            for hijo in list(temporal_raiz.iterdir()):
+                shutil.move(str(hijo), str(destino / hijo.name))
+            temporal_raiz.rmdir()
 
     return destino
 
@@ -428,8 +440,8 @@ def descubrir_personales(carpeta):
 
 _CODIGO_CALENDAR = '''class Task:
     id = "calendar_google"
-    nombre = "Google Calendar"
-    descripcion = "Consulta eventos de Google Calendar."
+    nombre = "Google Calendar (Beta)"
+    descripcion = "Consulta eventos de Google Calendar (en fase Beta: recomendable todavía no usarla)."
     icono = "calendario"
     schedule = None
     programable = True
@@ -444,25 +456,23 @@ _CODIGO_CALENDAR = '''class Task:
         plugins.exigir_permiso(manifest, "red.google")
         plugins.exigir_permiso(manifest, "calendario.leer")
 
-        from pandex.calendar_google import consultar_eventos
+        from pandex.calendar_google import consultar_eventos, formatear_eventos
 
         try:
             eventos = consultar_eventos()
-            lineas = []
-            for ev in eventos[:15]:
-                titulo = ev.get("summary") or "(Sin título)"
-                inicio = (ev.get("start") or {}).get("dateTime") or (ev.get("start") or {}).get("date") or ""
-                lineas.append(f"- {titulo} ({inicio})" if inicio else f"- {titulo}")
+            informe = formatear_eventos(eventos[:15])
             return {
                 "ok": True,
                 "resumen": f"Encontré {len(eventos)} evento(s).",
-                "informe": "\\n".join(lineas) if lineas else "No hay eventos próximos.",
+                "informe": informe,
             }
         except Exception as exc:
             return {"ok": False, "resumen": str(exc)}
 '''
 
-_GUIA_CALENDAR = """# Guía: Conectar Google Calendar en Pandex
+_GUIA_CALENDAR = """# Guía: Conectar Google Calendar en Pandex (Beta)
+
+> **Aviso (Beta):** La conexión con Google Calendar todavía está en fase **Beta** (en pruebas) y **es recomendable todavía no usarla** para uso diario.
 
 Consulta tus eventos próximos en formato de 12 horas y crea o actualiza recordatorios **siempre con tu confirmación previa**.
 
@@ -585,21 +595,33 @@ def sembrar_conectores(carpeta):
     sembrados = []
     for id_plugin in CATALOGO_OFICIAL:
         destino = carpeta / id_plugin
+        if not destino.exists() and id_plugin in registro:
+            continue  # ya fue sembrado antes y el usuario lo quitó de su carpeta personal
         destino.mkdir(parents=True, exist_ok=True)
         for nombre, contenido in _archivos_conector(id_plugin).items():
             ruta = destino / nombre
             if not ruta.exists():
                 ruta.write_text(contenido, encoding="utf-8")
             elif id_plugin == "calendar_google" and nombre.endswith(".py"):
-                # la plantilla 1.0.0 forzaba un horario cada 30 min: cargaba APScheduler al arrancar (P5)
+                # actualizar plantillas viejas: horario cada 30 min (P5) o fecha ISO cruda sin 12 h (P8)
                 actual = ruta.read_text(encoding="utf-8")
-                if 'schedule = "*/30 * * * *"' in actual:
+                if 'schedule = "*/30 * * * *"' in actual or 'ev.get("start")' in actual:
                     ruta.write_text(contenido, encoding="utf-8")
                     registro.pop(id_plugin, None)
+            elif nombre == "manifest.json" and id_plugin == "calendar_google":
+                try:
+                    actual_man = json.loads(ruta.read_text(encoding="utf-8"))
+                    if actual_man.get("nombre") == "Google Calendar":
+                        ruta.write_text(contenido, encoding="utf-8")
+                        registro.pop(id_plugin, None)
+                except (OSError, json.JSONDecodeError):
+                    pass
             elif nombre == "README.md":
-                # reemplazar el README mínimo inicial por la guía paso a paso completa
+                # reemplazar guías incompletas o sin el aviso Beta actualizado
                 actual = ruta.read_text(encoding="utf-8")
-                if "## Paso 1:" not in actual and len(actual) < 600:
+                if ("## Paso 1:" not in actual and len(actual) < 600) or (
+                    id_plugin == "calendar_google" and "Aviso (Beta):" not in actual
+                ):
                     ruta.write_text(contenido, encoding="utf-8")
                     registro.pop(id_plugin, None)
         if id_plugin not in registro:

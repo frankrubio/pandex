@@ -1,4 +1,6 @@
-# Guía: Conectar Google Calendar con Pandex
+# Guía: Conectar Google Calendar con Pandex (Beta)
+
+> **Aviso (Beta):** La conexión con Google Calendar todavía está en fase **Beta** (en pruebas) y **es recomendable todavía no usarla** por ahora.
 
 Conecta tu cuenta de Google en menos de 2 minutos para consultar tus próximos eventos en formato de 12 horas y crear o actualizar recordatorios **siempre con tu confirmación explícita**.
 

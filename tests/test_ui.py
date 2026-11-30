@@ -31,21 +31,88 @@ class Interfaz(unittest.TestCase):
         from unittest import mock
 
         from pandex import onedrive, rutas
-        from pandex.ui.configuracion import DialogoConfiguracion
+        from pandex.ui import configuracion, onedrive as ui_onedrive
 
-        cuenta = onedrive.Cuenta("pandex-utec", "UTEC", "business", str(self.carpeta / "OneDrive - UTEC"))
-        with mock.patch.object(onedrive, "cuentas", return_value=[cuenta]), \
-                mock.patch.object(onedrive, "disponible", return_value=True):
+        cuenta = onedrive.Cuenta(
+            "pandex-utec",
+            "UTEC",
+            "business",
+            str(self.carpeta / "OneDrive - UTEC"),
+            origen="pandex",
+            servicio="onedrive",
+        )
+        remoto_u = onedrive.RemotoUsuario(
+            "onedrive-personal",
+            "onedrive",
+            "personal",
+            str(self.carpeta / "user_rclone.conf"),
+            carpeta_sugerida=str(self.carpeta / "OneDrive"),
+        )
+        remoto_g = onedrive.RemotoUsuario(
+            "mi-drive",
+            "drive",
+            "google_drive",
+            str(self.carpeta / "user_rclone.conf"),
+            carpeta_sugerida=str(self.carpeta / "mi-drive"),
+        )
+        vinculadas = [cuenta]
+
+        def fake_usar(remoto, carpeta=None, **_k):
+            nueva = onedrive.Cuenta(
+                remoto.remoto,
+                remoto.remoto,
+                remoto.tipo,
+                str(carpeta or remoto.carpeta_sugerida or self.carpeta / remoto.remoto),
+                origen="usuario",
+                servicio=remoto.servicio,
+                config_rclone=remoto.config_rclone,
+            )
+            vinculadas.append(nueva)
+            return nueva
+
+        with mock.patch.object(onedrive, "cuentas", side_effect=lambda: list(vinculadas)), \
+                mock.patch.object(onedrive, "disponible", return_value=True), \
+                mock.patch.object(onedrive, "remotos_rclone_usuario", return_value=[remoto_u, remoto_g]), \
+                mock.patch.object(onedrive, "usar_remoto_usuario", side_effect=fake_usar) as usar_mock:
             for windows, esperado in ((False, True), (True, False)):
                 with mock.patch.object(rutas, "WINDOWS", windows):
-                    dlg = DialogoConfiguracion(self.config, [])
+                    dlg = configuracion.DialogoConfiguracion(self.config, [])
                     nombres = [dlg.navegacion.item(i).text() for i in range(dlg.navegacion.count())]
-                    self.assertEqual("OneDrive" in nombres, esperado)
+                    self.assertEqual("OneDrive y Drive" in nombres, esperado)
                     if esperado:
-                        pagina = dlg.paginas.widget(nombres.index("OneDrive"))
+                        pagina = dlg.paginas.widget(nombres.index("OneDrive y Drive"))
                         self.assertEqual(pagina.lista.count(), 1)
                         self.assertIn("UTEC", pagina.lista.item(0).text())
                         self.assertTrue(pagina.quitar.isEnabled())
+                        # Muestra las carpetas detectadas reales (sin inventar Google Drive)
+                        self.assertEqual(pagina.lista_detectadas.count(), 2)
+                        self.assertIn("mi-drive", pagina.lista_detectadas.item(1).text())
+                        self.assertNotIn("Google Drive · carpeta:", pagina.lista_detectadas.item(1).text())
+                        pagina.lista_detectadas.setCurrentRow(0)
+                        pagina._usar_detectada()
+                        usar_mock.assert_called_once_with(remoto_u)
+                        self.assertEqual(pagina.lista.count(), 2)
+                        self.assertEqual(pagina.lista_detectadas.count(), 1)
+                        # Permite elegir otra carpeta para una cuenta detectada o cambiarla después
+                        elegida = str(self.carpeta / "mi_drive_custom")
+                        with mock.patch.object(ui_onedrive.QFileDialog, "getExistingDirectory", return_value=elegida):
+                            pagina.lista_detectadas.setCurrentRow(0)
+                            pagina._elegir_carpeta_detectada()
+                        self.assertEqual(usar_mock.call_args.kwargs.get("carpeta"), elegida)
+                        with mock.patch.object(onedrive, "cambiar_carpeta") as cc_mock, \
+                                mock.patch.object(ui_onedrive.QFileDialog, "getExistingDirectory", return_value=elegida):
+                            pagina.lista.setCurrentRow(1)
+                            pagina._cambiar_carpeta()
+                        cc_mock.assert_called_once()
+                        # Quitar cuenta de origen="usuario" aclara que no borra el perfil de rclone
+                        pagina.lista.setCurrentRow(1)
+                        with mock.patch.object(
+                            ui_onedrive.QMessageBox,
+                            "question",
+                            return_value=ui_onedrive.QMessageBox.StandardButton.No,
+                        ) as preg:
+                            pagina._quitar()
+                        self.assertIn("rclone", preg.call_args.args[2])
                     dlg.deleteLater()
 
     def test_cada_personaje_un_cuadro_fijo_por_estado(self):
@@ -660,13 +727,15 @@ class EstiloAntigravityYTienda(unittest.TestCase):
                 mock.patch.object(configuracion.rutas, "PLUGINS_PERSONALES", personal), \
                 mock.patch.object(mod_app, "PLUGINS_PERSONALES", personal):
             dlg = DialogoConfiguracion(self.config, [], al_cambiar_extensiones=lambda: cambios.append(1))
-            # Google Calendar, Codex Pets y Tienda presentes; IA y Mi Depa retirados de Conexiones
-            for attr in ("google_cliente", "google_secret", "cal_titulo", "cal_inicio", "cal_fin", "cal_id",
+            # Google Calendar (Beta), Codex Pets y Tienda presentes; funciones privadas retiradas de Conexiones
+            for attr in ("google_cliente", "google_secret", "cal_aviso_beta", "cal_titulo", "cal_inicio", "cal_fin", "cal_id",
                          "cal_estado", "explorar_codex_btn",
                          "extensiones_lista", "extension_detalle", "extension_instalar", "extension_eliminar"):
                 self.assertTrue(hasattr(dlg, attr), f"Falta atributo {attr}")
+            self.assertIn("Beta", dlg.cal_aviso_beta.text())
+            self.assertIn("recomendable todavía no usarla", dlg.cal_aviso_beta.text())
             for retirado in ("ia_tipo", "ia_badge", "ia_ejecutable", "ia_endpoint", "ia_clave", "ia_modelo",
-                             "depa_int_1", "depa_int_2", "depa_int_3", "depa_yo", "depa_estado"):
+                             "oculto_int_1", "oculto_estado"):
                 self.assertFalse(hasattr(dlg, retirado), f"Atributo retirado aún presente: {retirado}")
 
             # Tienda: filtros, búsqueda, tema oscuro y desactivar un plugin llama al callback
@@ -676,7 +745,7 @@ class EstiloAntigravityYTienda(unittest.TestCase):
                 for i in range(dlg.extensiones_lista.count())
                 if dlg.extensiones_lista.item(i).data(Qt.ItemDataRole.UserRole)
             ]
-            self.assertNotIn("depa", ids_tienda)
+            self.assertIn("calendar_google", ids_tienda)
             dlg.extensiones_lista.setCurrentRow(0)
             self.assertIn("frankrubio", dlg.extension_detalle.text())
             self.assertIn("MIT", dlg.extension_detalle.text())
@@ -694,6 +763,9 @@ class EstiloAntigravityYTienda(unittest.TestCase):
                 if not dlg.extensiones_lista.item(i).isHidden() and dlg.extensiones_lista.item(i).data(Qt.ItemDataRole.UserRole)
             ]
             self.assertEqual(visibles, ["calendar_google"])
+            dlg.extension_buscar.setText("no_existe_ninguno")
+            self.assertFalse(dlg.extension_toggle.isEnabled())
+            self.assertIn("Selecciona una extensión", dlg.extension_detalle.text())
             dlg._botones_filtro["todos"].click()
             dlg.extension_buscar.clear()
 
@@ -756,6 +828,8 @@ class EstiloAntigravityYTienda(unittest.TestCase):
 
     def test_configurar_canvas_en_configuracion_y_guias(self):
         """Configurar Canvas vive en Configuración → Tareas y los plugins oficiales tienen guías."""
+        from unittest import mock
+
         from pandex import plugins, tareas as mod_tareas
         from pandex.ui.configuracion import DialogoConfiguracion
         from pandex.ui.guia import DialogoGuia
@@ -776,13 +850,91 @@ class EstiloAntigravityYTienda(unittest.TestCase):
         self.assertTrue(hasattr(dlg, "extension_guia"))
         dlg.deleteLater()
 
-        # 2. Guía paso a paso embebida en el conector oficial de Google Calendar
+        # 2. Guía paso a paso embebida en el conector oficial de Google Calendar (Beta)
         guia_cal = plugins.leer_guia(personal, "calendar_google")
         self.assertIn("Google Cloud Console", guia_cal)
         self.assertIn("App de escritorio", guia_cal)
-        visor = DialogoGuia("Google Calendar", guia_cal)
+        self.assertIn("Beta", guia_cal)
+        visor = DialogoGuia("Google Calendar (Beta)", guia_cal)
+        self.assertFalse(visor.openLinks() if hasattr(visor, "openLinks") else visor.visor.openLinks())
+        from PyQt6.QtCore import QUrl
+        from pandex.ui import guia as mod_guia
+        with mock.patch.object(mod_guia.QDesktopServices, "openUrl") as abrir_url:
+            visor._abrir_enlace(QUrl("file:///etc/passwd"))
+            visor._abrir_enlace(QUrl("http://ejemplo.com"))
+            abrir_url.assert_not_called()
+            visor._abrir_enlace(QUrl("https://console.cloud.google.com/"))
+            abrir_url.assert_called_once()
         self.assertFalse(visor.grab().isNull())
         visor.deleteLater()
+
+    def test_configuracion_y_conexion_onedrive_no_tapan_navegador(self):
+        """Configuración es ventana normal no modal y OneDrive cede el frente al navegador."""
+        from unittest import mock
+
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QWidget
+
+        from pandex import app as mod_app, onedrive as mod_onedrive
+        from pandex.ui import configuracion, onedrive as ui_onedrive
+
+        with mock.patch.object(mod_onedrive, "remotos_rclone_usuario", return_value=[]), \
+                mock.patch.object(mod_onedrive, "cuentas", return_value=[]):
+            dlg = configuracion.DialogoConfiguracion(self.config, [])
+            flags = dlg.windowFlags()
+            self.assertTrue(bool(flags & Qt.WindowType.Window))
+            self.assertFalse(bool(flags & Qt.WindowType.WindowStaysOnTopHint))
+            self.assertEqual(flags & Qt.WindowType.WindowType_Mask, Qt.WindowType.Window)
+            self.assertEqual(dlg.windowModality(), Qt.WindowModality.NonModal)
+
+            padre = QWidget()
+            with mock.patch.object(ui_onedrive._Hilo, "start"):
+                conexion = ui_onedrive.DialogoConexion("Personal", padre)
+            self.assertFalse(bool(conexion.windowFlags() & Qt.WindowType.WindowStaysOnTopHint))
+            self.assertEqual(conexion.windowModality(), Qt.WindowModality.WindowModal)
+            conexion._al_estado("Sesión iniciada. Configurando…")
+            self.assertIn("Sesión iniciada", conexion.texto.text())
+            with mock.patch.object(conexion, "lower") as b_hija, mock.patch.object(padre, "lower") as b_padre:
+                conexion._mostrar_enlace("http://127.0.0.1:53682/auth?state=x")
+            b_hija.assert_called_once()
+            b_padre.assert_called_once()
+
+            # PaginaOneDrive usa open() no bloqueante en vez de exec()
+            pagina = ui_onedrive.PaginaOneDrive(
+                lambda t, _s=None: configuracion._titulo(t, _s),
+                configuracion._tarjeta,
+                parent=dlg,
+            )
+            with mock.patch.object(ui_onedrive.QInputDialog, "getItem", return_value=("OneDrive", True)), \
+                    mock.patch.object(ui_onedrive.QInputDialog, "getText", return_value=("Personal", True)), \
+                    mock.patch.object(ui_onedrive._Hilo, "start"), \
+                    mock.patch.object(ui_onedrive.DialogoConexion, "open") as abrir_no_bloq, \
+                    mock.patch.object(ui_onedrive.DialogoConexion, "exec", side_effect=AssertionError("no debe usar exec()")):
+                pagina._conectar()
+            abrir_no_bloq.assert_called_once()
+
+        # PandexApp._abrir_configuracion usa show() y guarda en _dialogos
+        falsa_app = mock.MagicMock()
+        falsa_app.config = self.config
+        falsa_app.tareas = []
+        falsa_app._dialogos = []
+        with mock.patch.object(mod_app, "_clase_ui", return_value=configuracion.DialogoConfiguracion), \
+                mock.patch.object(configuracion.DialogoConfiguracion, "show") as mostrar, \
+                mock.patch.object(configuracion.DialogoConfiguracion, "exec", side_effect=AssertionError("no usar exec()")):
+            mod_app.PandexApp._abrir_configuracion(falsa_app)
+            self.assertEqual(len(falsa_app._dialogos), 1)
+            abierto = falsa_app._dialogos[0]
+            mostrar.assert_called_once()
+            # Segunda llamada reutiliza el diálogo abierto en vez de abrir otro
+            mod_app.PandexApp._abrir_configuracion(falsa_app)
+            self.assertEqual(len(falsa_app._dialogos), 1)
+            abierto.accepted.emit()
+            falsa_app.mascota.recargar_apariencia.assert_called_once()
+            abierto.deleteLater()
+
+        conexion.deleteLater()
+        padre.deleteLater()
+        dlg.deleteLater()
 
 
 if __name__ == "__main__":

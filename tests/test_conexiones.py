@@ -223,16 +223,65 @@ class GoogleCalendar(unittest.TestCase):
             with mock.patch.object(rutas, "DATOS", datos), \
                     mock.patch.object(credenciales, "_keyring", keyring_roto), \
                     mock.patch.object(credenciales, "_permitir_archivo", True):
-                self.assertFalse(calendar_google.esta_conectado(carpeta))
+                with mock.patch.object(credenciales, "_obtener_keyring", side_effect=AssertionError("no debe cargar keyring sin estado")):
+                    self.assertFalse(calendar_google.esta_conectado(carpeta))
                 credenciales.guardar(calendar_google.REFRESH_KEY, "ref-1")
                 credenciales.guardar(calendar_google.SECRET_KEY, "sec-1")
                 calendar_google.guardar_estado(carpeta, client_id="cid-1", conectado=True)
                 self.assertTrue(calendar_google.esta_conectado(carpeta))
                 calendar_google.revocar(carpeta)
                 self.assertFalse(calendar_google.esta_conectado(carpeta))
+                with mock.patch.object(credenciales, "_obtener_keyring", side_effect=AssertionError("no debe cargar keyring desconectado")):
+                    self.assertFalse(calendar_google.esta_conectado(carpeta))
                 self.assertIsNone(credenciales.leer(calendar_google.REFRESH_KEY))
                 self.assertIsNone(credenciales.leer(calendar_google.SECRET_KEY))
                 self.assertFalse(calendar_google.leer_estado(carpeta)["conectado"])
+
+    def test_conectar_ignora_favicon_y_consultar_usa_timemin_futuro(self):
+        import http.client
+
+        def abrir_navegador(url_auth):
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url_auth).query)
+            redirect_uri = qs["redirect_uri"][0]
+            partes_redir = urllib.parse.urlsplit(redirect_uri)
+            estado = qs["state"][0]
+            conn = http.client.HTTPConnection(partes_redir.hostname, partes_redir.port, timeout=5)
+            try:
+                conn.request("GET", "/favicon.ico")
+                fav = conn.getresponse()
+                fav.read()
+                assert fav.status == 204
+                conn.request("GET", f"/?state={urllib.parse.quote(estado)}&code=codigo-oauth-123")
+                ok = conn.getresponse()
+                ok.read()
+                assert ok.status == 200
+            finally:
+                conn.close()
+
+        urls_pedidas = []
+
+        def fake_urlopen(req, timeout=30):
+            urls_pedidas.append(req.full_url)
+            if "oauth2.googleapis.com/token" in req.full_url:
+                return _RespuestaHTTP({"refresh_token": "ref-nuevo", "access_token": "acc-1"})
+            if "www.googleapis.com/calendar/v3/calendars/" in req.full_url:
+                return _RespuestaHTTP({"items": []})
+            raise AssertionError(f"URL inesperada: {req.full_url}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            datos = Path(tmp) / "datos"
+            carpeta = datos / "plugins_personales" / "calendar_google"
+            keyring_falso = mock.Mock()
+            keyring_falso.get_password.return_value = "ref-nuevo"
+            with mock.patch.object(rutas, "DATOS", datos), \
+                    mock.patch.object(credenciales, "_keyring", keyring_falso), \
+                    mock.patch.object(calendar_google.webbrowser, "open", side_effect=abrir_navegador), \
+                    mock.patch.object(calendar_google.urllib.request, "urlopen", side_effect=fake_urlopen):
+                self.assertTrue(calendar_google.conectar("123-abc.apps.googleusercontent.com", timeout=5, carpeta=carpeta))
+                calendar_google.consultar_eventos(carpeta=carpeta)
+            qs_cal = urllib.parse.parse_qs(urllib.parse.urlsplit(urls_pedidas[-1]).query)
+            self.assertIn("timeMin", qs_cal)
+            self.assertNotIn("calendarId", qs_cal)
 
 
 if __name__ == "__main__":

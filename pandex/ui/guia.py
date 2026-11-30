@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QTextBrowser, QVBoxLayout
 
 from . import tema
@@ -25,7 +26,8 @@ class DialogoGuia(QDialog):
 
         self.visor = QTextBrowser()
         self.visor.setProperty("rol", "guia")
-        self.visor.setOpenExternalLinks(True)
+        self.visor.setOpenLinks(False)
+        self.visor.anchorClicked.connect(self._abrir_enlace)
         self.visor.setMarkdown(markdown_texto or "Este plugin aún no incluye una guía.")
         raiz.addWidget(self.visor, 1)
 
@@ -36,6 +38,11 @@ class DialogoGuia(QDialog):
         cerrar.clicked.connect(self.accept)
         pie.addWidget(cerrar)
         raiz.addLayout(pie)
+
+    @staticmethod
+    def _abrir_enlace(url):
+        if url.scheme().lower() == "https":
+            QDesktopServices.openUrl(url)
 
     def showEvent(self, evento):
         super().showEvent(evento)

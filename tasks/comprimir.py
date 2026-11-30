@@ -40,6 +40,11 @@ class Task:
         entrada = ctx.entrada or {}
         if not entrada.get("carpeta"):
             return {"ok": False, "resumen": "Elige una carpeta desde el menú."}
+        from pandex import onedrive
+
+        problema = onedrive.asegurar(entrada["carpeta"])
+        if problema:
+            return {"ok": False, "resumen": f"⚠ {problema}"}
         def avance(n, total):
             si_cancelaron(ctx)  # entre archivos: al cancelar no queda un .zip a medias
             ctx.progreso(n, total)

@@ -221,6 +221,7 @@ class DialogoCodexPets(QDialog):
         self._total = 0
         self._filtro_kind = "all"
         self._pet_actual = None
+        self._instalando = False
 
         self.setWindowTitle("Galería de Codex Pets")
         self.resize(790, 560)
@@ -526,7 +527,7 @@ class DialogoCodexPets(QDialog):
         self.detalle_id.setText(str(pet.get("id") or ""))
         self.detalle_id.setVisible(bool(pet.get("id")))
         self.detalle_desc.setText(str(pet.get("description") or "Sin descripción."))
-        self.instalar_btn.setEnabled(True)
+        self.instalar_btn.setEnabled(not self._instalando)
         tema.poner_rol(self.estado_lbl, "suave")
         self.estado_lbl.setText("Listo para descargar e instalar." if not self._ya_instalado(pet) else "Ya está instalado en Pandex.")
 
@@ -543,8 +544,14 @@ class DialogoCodexPets(QDialog):
             pet,
             seq=seq,
             al_terminar=self._mostrar_miniatura,
-            al_fallar=lambda _s, _m: None,
+            al_fallar=lambda s, _m: self._fallo_miniatura(s),
         )
+
+    def _fallo_miniatura(self, seq):
+        if self._cerrando or seq != self._mini_seq:
+            return
+        self.miniatura.setPixmap(QPixmap())
+        self.miniatura.setText("Sin vista previa")
 
     def _mostrar_miniatura(self, seq, ruta):
         if self._cerrando or seq != self._mini_seq:
@@ -569,8 +576,10 @@ class DialogoCodexPets(QDialog):
 
     def _descargar_y_usar(self):
         pet = self._pet_actual
-        if not pet:
+        if not pet or self._instalando:
             return
+        self._instalando = True
+        nombre_pet = str(pet.get("displayName") or pet.get("id") or "")
         self.instalar_btn.setEnabled(False)
         tema.poner_rol(self.estado_lbl, "suave")
         self.estado_lbl.setText("Descargando e instalando…")
@@ -578,7 +587,7 @@ class DialogoCodexPets(QDialog):
             codex_pets.descargar_e_instalar,
             pet,
             seq=0,
-            al_terminar=self._al_instalar_exito,
+            al_terminar=lambda s, hecho, nom=nombre_pet: self._al_instalar_exito(s, hecho, nom),
             al_fallar=self._al_instalar_error,
         )
 
@@ -589,11 +598,12 @@ class DialogoCodexPets(QDialog):
             if pet:
                 item.setText(self._etiqueta_lista(pet, self._ya_instalado(pet)))
 
-    def _al_instalar_exito(self, _seq, hecho):
+    def _al_instalar_exito(self, _seq, hecho, nombre_instalado=""):
         if self._cerrando:
             return
-        self.instalar_btn.setEnabled(True)
-        nombre = (self._pet_actual or {}).get("displayName") or hecho.ident
+        self._instalando = False
+        self.instalar_btn.setEnabled(self._pet_actual is not None)
+        nombre = nombre_instalado or (self._pet_actual or {}).get("displayName") or hecho.ident
         tema.poner_rol(self.estado_lbl, "exito")
         if hecho.ya_estaba:
             self.estado_lbl.setText(f"✓ Ya tenías «{nombre}» como «{hecho.ident}»: quedó elegido.")
@@ -606,7 +616,8 @@ class DialogoCodexPets(QDialog):
     def _al_instalar_error(self, _seq, msg):
         if self._cerrando:
             return
-        self.instalar_btn.setEnabled(True)
+        self._instalando = False
+        self.instalar_btn.setEnabled(self._pet_actual is not None)
         tema.poner_rol(self.estado_lbl, "error")
         self.estado_lbl.setText(msg)
 
@@ -630,6 +641,11 @@ class DialogoConfiguracion(QDialog):
         self._al_cambiar_extensiones = al_cambiar_extensiones
         self._al_configurar_tarea = al_configurar_tarea
         self.setWindowTitle("Configuración de Pandex")
+        self.setWindowFlags(
+            (self.windowFlags() & ~Qt.WindowType.Dialog & ~Qt.WindowType.WindowStaysOnTopHint)
+            | Qt.WindowType.Window
+        )
+        self.setWindowModality(Qt.WindowModality.NonModal)
         self.resize(780, 600)
 
         self.navegacion = QListWidget()
@@ -645,10 +661,10 @@ class DialogoConfiguracion(QDialog):
             ("Extensiones", "tienda", self._pagina_extensiones()),
             ("Acerca de", "hola", self._pagina_acerca()),
         ]
-        if not rutas.WINDOWS:  # en Windows ya lo hace la app de OneDrive
+        if not rutas.WINDOWS:  # en Windows las nubes ya se usan directo como carpeta del sistema
             from .onedrive import PaginaOneDrive
 
-            paginas.insert(3, ("OneDrive", "carpeta", PaginaOneDrive(_titulo, _tarjeta)))
+            paginas.insert(3, ("OneDrive y Drive", "carpeta", PaginaOneDrive(_titulo, _tarjeta)))
         for nombre, icono, pagina in paginas:
             QListWidgetItem(iconos.icono(icono), nombre, self.navegacion)
             self.paginas.addWidget(pagina)
@@ -727,14 +743,14 @@ class DialogoConfiguracion(QDialog):
         pagina = QWidget()
         marco = QVBoxLayout(pagina)
         marco.setContentsMargins(0, 0, 0, 0)
-        marco.addLayout(_titulo("Conexiones", "Conecta Google Calendar con permisos visibles."))
+        marco.addLayout(_titulo("Conexiones", "Conecta servicios opcionales con permisos visibles."))
 
         contenedor = QWidget()
         caja = QVBoxLayout(contenedor)
         caja.setContentsMargins(0, 0, 8, 0)
         caja.setSpacing(12)
 
-        # --- Google Calendar ---
+        # --- Google Calendar (Beta) ---
         calendario_tarjeta = _tarjeta()
         calendario_layout = QVBoxLayout(calendario_tarjeta)
         calendario_layout.setContentsMargins(16, 14, 16, 14)
@@ -747,7 +763,14 @@ class DialogoConfiguracion(QDialog):
             "estado_ok" if cal_conectado else "estado_off",
             "Conectado" if cal_conectado else "Desconectado",
         )
-        calendario_layout.addLayout(self._cabecera_tarjeta("Google Calendar", "calendario", self.cal_badge))
+        calendario_layout.addLayout(self._cabecera_tarjeta("Google Calendar (Beta)", "calendario", self.cal_badge))
+
+        self.cal_aviso_beta = QLabel(
+            "⚠ Función en fase Beta: esta conexión todavía está en pruebas y es recomendable todavía no usarla."
+        )
+        self.cal_aviso_beta.setProperty("rol", "aviso")
+        self.cal_aviso_beta.setWordWrap(True)
+        calendario_layout.addWidget(self.cal_aviso_beta)
 
         form_cal_cred = QFormLayout()
         form_cal_cred.setVerticalSpacing(8)
@@ -779,7 +802,7 @@ class DialogoConfiguracion(QDialog):
         consultar_google = QPushButton("Consultar")
         guia_cal = QPushButton("Ver guía")
         tema.poner_rol(guia_cal, "sutil")
-        guia_cal.clicked.connect(lambda: self._abrir_guia_plugin("calendar_google", "Google Calendar"))
+        guia_cal.clicked.connect(lambda: self._abrir_guia_plugin("calendar_google", "Google Calendar (Beta)"))
         desconectar_google = QPushButton("Desconectar")
         tema.poner_rol(desconectar_google, "sutil")
         conectar_google.clicked.connect(self._conectar_google)
@@ -991,9 +1014,14 @@ class DialogoConfiguracion(QDialog):
         detalle_caja.setContentsMargins(14, 14, 14, 14)
         detalle_caja.setSpacing(10)
         self.extension_detalle = QLabel("Selecciona una extensión para ver sus permisos y huella.")
+        self.extension_detalle.setTextFormat(Qt.TextFormat.PlainText)
         self.extension_detalle.setWordWrap(True)
-        detalle_caja.addWidget(self.extension_detalle)
-        detalle_caja.addStretch()
+        self.extension_detalle.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        detalle_scroll = QScrollArea()
+        detalle_scroll.setWidgetResizable(True)
+        detalle_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        detalle_scroll.setWidget(self.extension_detalle)
+        detalle_caja.addWidget(detalle_scroll, 1)
 
         fila_catalogo = QHBoxLayout()
         fila_catalogo.setSpacing(8)
@@ -1070,13 +1098,14 @@ class DialogoConfiguracion(QDialog):
             self.extensiones_lista.addItem(item)
             if id_previo and entrada["id"] == id_previo:
                 fila_seleccion = idx
-        self._filtrar_extensiones()
         if self.extensiones_lista.count():
             self.extensiones_lista.setCurrentRow(fila_seleccion)
+        self._filtrar_extensiones()
 
     def _filtrar_extensiones(self):
         texto = self.extension_buscar.text().strip().lower()
         filtro = self._filtro_extensiones
+        primer_visible = None
         for i in range(self.extensiones_lista.count()):
             item = self.extensiones_lista.item(i)
             entrada = item.data(Qt.ItemDataRole.UserRole)
@@ -1096,7 +1125,17 @@ class DialogoConfiguracion(QDialog):
                 " ".join(entrada.get("permisos", [])),
             ]).lower()
             cumple_texto = not texto or texto in buscable
-            item.setHidden(not (cumple_filtro and cumple_texto))
+            visible_item = bool(cumple_filtro and cumple_texto)
+            item.setHidden(not visible_item)
+            if visible_item and primer_visible is None:
+                primer_visible = item
+        actual = self.extensiones_lista.currentItem()
+        if actual is None or actual.isHidden() or actual.data(Qt.ItemDataRole.UserRole) is None:
+            if primer_visible is not None:
+                self.extensiones_lista.setCurrentItem(primer_visible)
+            else:
+                self.extensiones_lista.setCurrentItem(None)
+                self._mostrar_extension(None, None)
 
     @staticmethod
     def _texto_permisos(lista_permisos):

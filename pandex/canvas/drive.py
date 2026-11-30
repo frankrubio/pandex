@@ -14,11 +14,11 @@ import re
 import threading
 import time
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlencode, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlsplit
 
 from .. import red
 from ..log import get_logger, ocultar
-from ..rutas import DATOS
+from ..rutas import DATOS, carpeta_privada
 from ..tareas import Cancelada, fue_cancelada, si_cancelaron
 from . import navegador as _navegador
 from .cliente import CanvasError, SinConexion
@@ -152,7 +152,7 @@ def guardar_atajo_drive(cookies, user_agent, authuser=0):
     ]
     ocultar(*(c["value"] for c in propias))  # PRI-03
     try:
-        ATAJO_DRIVE.parent.mkdir(parents=True, exist_ok=True)
+        carpeta_privada(ATAJO_DRIVE.parent)
         temporal = ATAJO_DRIVE.with_name(ATAJO_DRIVE.name + ".tmp")
         fd = os.open(temporal, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -182,16 +182,52 @@ def olvidar_atajo_drive():
         log.warning("no pude borrar la sesión de Google Drive: %s", exc)
 
 
+_REDIRECCIONES_GOOGLE = tuple(sorted(red.GOOGLE_DRIVE | {"accounts.google.com"})) + (".googleusercontent.com",)
+_MAX_REDIRECCIONES = 8
+
+
+def _url_redireccion_permitida(url):
+    """Valida redirecciones HTTPS de Google Drive y devuelve el host normalizado."""
+    red.exigir_subdominio(url, _REDIRECCIONES_GOOGLE)
+    return red.host(url)
+
+
+def _puede_recibir_cookies_drive(host_destino):
+    return host_destino in red.GOOGLE_DRIVE or host_destino.endswith(".googleusercontent.com")
+
+
 def _http_get(url, cookies=None, ua=None, timeout=(10, 180)):
-    """GET con ``requests`` hacia un host permitido de Google Drive (PRI-04)."""
+    """GET con ``requests`` hacia hosts permitidos de Google Drive sin filtrar cookies (PRI-04)."""
     import requests
 
     red.exigir(url, red.GOOGLE_DRIVE)
     cabeceras = {"User-Agent": ua or _UA_POR_DEFECTO}
-    try:
-        return requests.get(url, cookies=cookies or {}, headers=cabeceras, stream=True, timeout=timeout)
-    except requests.RequestException as exc:
-        raise SinConexion("Se cortó la conexión con Google Drive") from exc
+    actual = url
+    for _ in range(_MAX_REDIRECCIONES):
+        host_actual = red.host(actual)
+        frasco = (cookies or {}) if _puede_recibir_cookies_drive(host_actual) else {}
+        try:
+            resp = requests.get(
+                actual,
+                cookies=frasco,
+                headers=cabeceras,
+                stream=True,
+                timeout=timeout,
+                allow_redirects=False,
+            )
+        except requests.RequestException as exc:
+            raise SinConexion("Se cortó la conexión con Google Drive") from exc
+        loc = (resp.headers or {}).get("Location") or (resp.headers or {}).get("location") or ""
+        if resp.status_code in (301, 302, 303, 307, 308) and loc:
+            siguiente = urljoin(actual, loc)
+            resp.close()
+            destino = _url_redireccion_permitida(siguiente)
+            if destino == "accounts.google.com":
+                raise AccesoDenegadoDrive("Google Drive pidió tu cuenta institucional")
+            actual = siguiente
+            continue
+        return resp
+    raise CanvasError("Demasiadas redirecciones al bajar de Google Drive")
 
 
 def _nombre_de_cabeceras(headers, titulo="", tipo_drive="file"):
@@ -251,14 +287,17 @@ def _intentar_descarga(info, destino_tmp, cookies, ua, authuser, parar=None, tit
         tipo = ((resp.headers or {}).get("Content-Type") or (resp.headers or {}).get("content-type") or "").lower()
         disp = (resp.headers or {}).get("Content-Disposition") or (resp.headers or {}).get("content-disposition") or ""
         if tipo.startswith("text/html") and "attachment" not in disp.lower():
-            html = getattr(resp, "text", "") or ""
+            trozos, leidos = [], 0
+            for trozo in resp.iter_content(1 << 15):
+                if not trozo:
+                    continue
+                trozos.append(trozo)
+                leidos += len(trozo)
+                if leidos >= (1 << 16):
+                    break
+            html = b"".join(trozos)[: 1 << 16].decode("utf-8", "replace")
             if not html:
-                trozos = []
-                for trozo in resp.iter_content(1 << 15):
-                    trozos.append(trozo)
-                    if sum(len(t) for t in trozos) >= (1 << 16):
-                        break
-                html = b"".join(trozos).decode("utf-8", "replace")
+                html = str(getattr(resp, "text", "") or "")[: 1 << 16]
             url_confirmada = _url_confirmacion_html(html, info, authuser=authuser)
             if not url_confirmada:
                 if _es_html_denegado(resp, html):

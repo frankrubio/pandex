@@ -84,7 +84,11 @@ def _manifiesto(ruta):
         if ruta.suffix.lower() == ".zip":
             with zipfile.ZipFile(ruta) as z:
                 nombre = next((n for n in z.namelist() if Path(n).name.lower() == "pet.json"), None)
-                return json.loads(z.read(nombre)) if nombre else {}
+                if not nombre:
+                    return {}
+                if z.getinfo(nombre).file_size > 512 * 1024:
+                    return {}
+                return json.loads(z.read(nombre))
         vecino = ruta.parent / "pet.json"
         return json.loads(vecino.read_text(encoding="utf-8")) if vecino.exists() else {}
     except (OSError, ValueError, zipfile.BadZipFile, KeyError):
@@ -243,6 +247,8 @@ def _leer(ruta):
             if rejilla:
                 return (*_poses_codex(img, *rejilla), huella)
             return _partir(_quitar_fondo(img)), {}, huella
+    except Image.DecompressionBombError as exc:
+        raise ErrorPersonaje("Esa imagen tiene dimensiones demasiado grandes para una mascota.") from exc
     except (OSError, UnidentifiedImageError) as exc:
         raise ErrorPersonaje("No pude leer esa imagen. Prueba con un PNG, un GIF o el ZIP de "
                              "Codex Pets.") from exc

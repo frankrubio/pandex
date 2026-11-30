@@ -148,6 +148,7 @@ def _tienda(p):
 
 
 def _depa(p):
+    """Ícono de hogar para extensiones personales compatibles."""
     techo = QPainterPath(QPointF(4.5, 15.5))
     techo.lineTo(16, 6)
     techo.lineTo(27.5, 15.5)

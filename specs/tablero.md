@@ -23,13 +23,13 @@ Estados: `libre` · `en curso (rama)` · `hecha` · `bloqueada (motivo)`
 | T011.2 | Cancelar una tarea y salir limpio | 011 | — | en curso (claude/vibrant-volta-t1vhh9) |
 | T012.1 | Actualizar sin miedo: confirmar, versiones publicadas con SHA-256 y volver atrás | 012 | — | en curso (claude/vibrant-volta-t1vhh9) |
 | T013.1 | Bajar la versión corregida de un archivo sin tocar la anterior | 013 | — | en curso (claude/vibrant-volta-t1vhh9) |
-| T016.1 | Almacén seguro de credenciales | 016 | T007.1 | en curso (feature/tienda-plugins-calendario-ia) |
-| T016.2 | Conectar Google Calendar con OAuth y confirmación | 016 | T016.1 | en curso (feature/tienda-plugins-calendario-ia) |
-| T016.3 | Página Conexiones (Calendar) y galería Codex Pets | 016 | T016.2 | en curso (feature/tienda-plugins-calendario-ia) |
-| T017.1 | Tienda de plugins: manifiestos, ZIP seguro y rutas privadas | 017 | — | en curso (feature/tienda-plugins-calendario-ia) |
-| T017.2 | Conservación de plugins personales al actualizar y desinstalar | 017 | T017.1 | en curso (feature/tienda-plugins-calendario-ia) |
-| T017.3 | Tienda de escritorio en Configuración → Extensiones y recarga | 017 | T017.1 | en curso (feature/tienda-plugins-calendario-ia) |
-| T017.4 | Manual y privacidad documentados para plugins y conectores | 017 | T017.3 | en curso (feature/tienda-plugins-calendario-ia) |
+| T016.1 | Almacén seguro de credenciales | 016 | T007.1 | hecha |
+| T016.2 | Conectar Google Calendar con OAuth y confirmación (Beta; recomendable todavía no usarla) | 016 | T016.1 | hecha |
+| T016.3 | Página Conexiones (Calendar Beta) y galería Codex Pets | 016 | T016.2 | hecha |
+| T017.1 | Tienda de plugins: manifiestos, ZIP seguro y rutas privadas | 017 | — | hecha |
+| T017.2 | Conservación de plugins personales al actualizar y desinstalar | 017 | T017.1 | hecha |
+| T017.3 | Tienda de escritorio en Configuración → Extensiones y recarga | 017 | T017.1 | hecha |
+| T017.4 | Manual y privacidad documentados para plugins y conectores | 017 | T017.3 | hecha |
 
 ## Prioridad 2 · Residuos y privacidad (riesgo bajo, valor alto)
 
@@ -101,6 +101,7 @@ Estados: `libre` · `en curso (rama)` · `hecha` · `bloqueada (motivo)`
 | T010.2 | Correcciones de la revisión de código del inicio de sesión | 010 | T010.1 | hecha |
 | T014.1 | Adaptar Pandex a nombres en inglés (`Semester`, `Week`, `Course`, `Lecture`, `Laboratory`…) | 014 | — | hecha |
 | T015.1 | Descargas completas (Programación I), opción de repetidos por semana (AP), material adicional y Google Drive | 015 | — | hecha |
+| T018.1 | Reutilizar remotos activos de rclone en Linux (OneDrive y Google Drive) sin duplicar perfiles | 018 | — | hecha |
 
 ## Preguntas abiertas para Frank
 

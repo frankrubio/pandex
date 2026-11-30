@@ -568,6 +568,136 @@ class GoogleDriveCuentaInstitucional(ConCarpetaTemporal):
         self.assertEqual(ua, "Mozilla/5.0 Test")
         self.assertEqual(cookies[0]["value"], "SID_U2")
 
+    def test_http_get_no_filtra_cookies_en_redirecciones(self):
+        from pandex import red
+
+        llamadas = []
+
+        def fake_get(url, **kwargs):
+            llamadas.append((url, kwargs))
+            resp = mock.MagicMock()
+            if url.startswith("https://drive.google.com/a1"):
+                resp.status_code = 302
+                resp.headers = {"Location": "https://attacker.example.com/steal"}
+            elif url.startswith("https://drive.google.com/a2"):
+                resp.status_code = 302
+                resp.headers = {"Location": "https://accounts.google.com/ServiceLogin"}
+            elif url.startswith("https://drive.google.com/ok"):
+                resp.status_code = 302
+                resp.headers = {"Location": "https://doc-00-00-docs.googleusercontent.com/docs/securesc/abc"}
+            else:
+                resp.status_code = 200
+                resp.headers = {}
+            return resp
+
+        with mock.patch("requests.get", side_effect=fake_get):
+            with self.assertRaises(red.ErrorRed):
+                self.drive._http_get("https://drive.google.com/a1", cookies={"SID": "SEC"})
+            self.assertEqual(len(llamadas), 1)
+            self.assertIs(llamadas[0][1].get("allow_redirects"), False)
+
+            llamadas.clear()
+            with self.assertRaises(self.drive.AccesoDenegadoDrive):
+                self.drive._http_get("https://drive.google.com/a2", cookies={"SID": "SEC"})
+            self.assertEqual(len(llamadas), 1)
+
+            llamadas.clear()
+            r = self.drive._http_get("https://drive.google.com/ok", cookies={"SID": "SEC"})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(len(llamadas), 2)
+            self.assertEqual(llamadas[1][0], "https://doc-00-00-docs.googleusercontent.com/docs/securesc/abc")
+            self.assertEqual(llamadas[1][1].get("cookies"), {"SID": "SEC"})
+
+    def test_intentar_descarga_lee_html_con_limite_sin_tocar_text(self):
+        class RespHtmlStream:
+            status_code = 200
+            headers = {"Content-Type": "text/html; charset=utf-8"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            @property
+            def text(self):
+                raise AssertionError("no debe leer resp.text sin cota en streaming")
+
+            def iter_content(self, _n=65536):
+                yield b'<form action="https://drive.usercontent.google.com/download" method="get"><input name="confirm" value="t"></form>'
+
+        class RespBin:
+            status_code = 200
+            headers = {"Content-Type": "application/pdf", "Content-Disposition": 'attachment; filename="Doc.pdf"'}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def iter_content(self, _n=65536):
+                yield b"%PDF-1.4 ok"
+
+        destino = self.tmp / "out.part"
+        with mock.patch.object(self.drive, "_http_get", side_effect=[RespHtmlStream(), RespBin()]):
+            nombre, escritos = self.drive._intentar_descarga({"id": "123", "tipo": "file"}, destino, [], "UA", 0)
+        self.assertEqual(nombre, "Doc.pdf")
+        self.assertGreater(escritos, 0)
+
+    def test_nombres_sin_titulo_y_colision_drive_no_pierden_archivos(self):
+        from pandex.canvas import nombres
+
+        self.assertEqual(nombres.nombre_destino("", None), "")
+
+        raiz = self.tmp / "Cursos"
+        sem1 = raiz / "Calculo" / "Sem_1"
+        sem1.mkdir(parents=True)
+        (sem1 / "Lectura A.pdf").write_bytes(b"CONTENIDO_DISCO_V1")
+
+        CanvasFalso.reiniciar(
+            cursos=[{"id": 1, "name": "Cálculo I"}],
+            modulos={
+                1: [{
+                    "name": "Semana 1",
+                    "items": [
+                        {"type": "ExternalUrl", "title": "Lectura A", "external_url": "https://drive.google.com/file/d/1DriveIgual0001/view"},
+                        {"type": "ExternalUrl", "title": "", "external_url": "https://drive.google.com/file/d/1DriveSinTit1/view"},
+                        {"type": "ExternalUrl", "title": "", "external_url": "https://drive.google.com/file/d/1DriveSinTit2/view"},
+                    ],
+                }]
+            },
+            archivos={},
+        )
+
+        def dl_drive(url, destino_tmp, **_k):
+            if "1DriveIgual0001" in url:
+                destino_tmp.write_bytes(b"CONTENIDO_DISCO_V1")
+                return "otra_lectura.pdf", len(b"CONTENIDO_DISCO_V1")
+            if "1DriveSinTit1" in url:
+                destino_tmp.write_bytes(b"UNO")
+                return "Apunte_1.pdf", 3
+            destino_tmp.write_bytes(b"DOS_DISTINTO")
+            return "Apunte_1.pdf", 12
+
+        params = {
+            "canvas_url": "https://canvas.ejemplo.edu",
+            "destino": str(raiz),
+            "estilo_carpetas": "guiones_bajos",
+            "cursos": [{"canvas_id": 1, "carpeta": "Calculo", "crear_secciones": True}],
+        }
+        with mock.patch.object(self.drive, "descargar", side_effect=dl_drive):
+            r, _ = self.sincronizar(params)
+        self.assertTrue(r["ok"], r)
+        archivos = sorted(p.name for p in sem1.iterdir())
+        self.assertIn("Lectura A.pdf", archivos)
+        self.assertIn("Apunte_1.pdf", archivos)
+        self.assertIn("Apunte_1 (v2).pdf", archivos)
+        # El archivo existente coincidente quedó registrado en historial para no re-bajarlo siempre
+        with mock.patch.object(self.drive, "descargar", side_effect=AssertionError("no debía re-descargar Lectura A")):
+            r2, _ = self.sincronizar(params)
+        self.assertTrue(r2["resumen"].startswith("✓ Todo al día"), r2["resumen"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -402,7 +402,7 @@ def animar_entrada(ventana, desplazamiento=10, ms=170):
 
 
 def animar_cambio_pagina(widget, ms=130):
-    """Transición rápida de opacidad (130 ms, OutCubic) reutilizando el efecto en la página."""
+    """Transición rápida de opacidad (130 ms, OutCubic) y limpia el efecto al terminar."""
     if widget is None:
         return
     from PyQt6.QtWidgets import QGraphicsOpacityEffect
@@ -416,6 +416,14 @@ def animar_cambio_pagina(widget, ms=130):
     if anim is None:
         anim = QPropertyAnimation(efecto, b"opacity", widget)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        def _soltar_efecto(w=widget):
+            if getattr(w, "_pandex_efecto_opacidad", None) is not None:
+                w.setGraphicsEffect(None)
+                w._pandex_efecto_opacidad = None
+                w._pandex_anim_pagina = None
+
+        anim.finished.connect(_soltar_efecto)
         widget._pandex_anim_pagina = anim
     anim.stop()
     efecto.setOpacity(0.0)

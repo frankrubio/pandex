@@ -428,7 +428,7 @@ class Sincronizacion:
             carpeta = self._carpeta_curso(regla)
             indice = self._indice(carpeta, prohibidas)
             meta = metas.get(c.file_id) or {}
-            nombre = nombre_destino(c.item.titulo, meta.get("nombre"))
+            nombre = nombre_destino(c.item.titulo, meta.get("nombre")) or limpiar_nombre(str(c.file_id).replace(":", "_"))
             repetir = self._repetidos_de(regla)
             destino_previo = carpeta_destino(carpeta, regla, c.item, c.semana, self.secciones,
                                              self.formato, crear=False)
@@ -542,10 +542,26 @@ class Sincronizacion:
         try:
             d.destino.mkdir(parents=True, exist_ok=True)
             if final.exists():
-                tmp.unlink(missing_ok=True)
-                self._res["ya"] += 1
-                self.ctx.log(f"«{d.nombre}» apareció mientras bajaba, no lo piso", "warning")
-                return
+                if d.candidato.item.url_externa:
+                    try:
+                        tam_actual = final.stat().st_size
+                    except OSError:
+                        tam_actual = None
+                    if tam_actual is not None and tam_actual == escritos:
+                        tmp.unlink(missing_ok=True)
+                        historial.anotar(d.candidato.file_id, final, escritos)
+                        self._res["ya"] += 1
+                        self.ctx.log(f"ya lo tenías igual: {final}")
+                        return
+                    libre, _igual = _nombre_libre(d.destino, d.nombre, escritos, historial)
+                    if libre:
+                        final = d.destino / libre
+                        d.nombre = libre
+                if final.exists():
+                    tmp.unlink(missing_ok=True)
+                    self._res["ya"] += 1
+                    self.ctx.log(f"«{d.nombre}» apareció mientras bajaba, no lo piso", "warning")
+                    return
             shutil.move(str(tmp), str(final))
         except OSError as exc:
             self._res["fallidos"].append((d, f"bajé el archivo pero no pude moverlo ({exc})"))

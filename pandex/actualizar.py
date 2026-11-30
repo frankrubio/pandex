@@ -331,7 +331,9 @@ def _con_zip(raiz, avisar, zip_local=None, url=URL_ZIP, sha256=None):
         try:
             with zipfile.ZipFile(archivo) as z:
                 for nombre in z.namelist():  # nada de rutas que se salgan de la carpeta
-                    if nombre.startswith("/") or ".." in Path(nombre).parts:
+                    limpio = nombre.replace("\\", "/")
+                    partes = limpio.split("/")
+                    if limpio.startswith("/") or (partes and ":" in partes[0]) or ".." in partes:
                         raise ErrorActualizacion("El archivo descargado no es válido.")
                 z.extractall(trabajo / "nuevo")
         except zipfile.BadZipFile as exc:

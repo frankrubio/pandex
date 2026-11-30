@@ -40,7 +40,7 @@ mi_plugin/
 
 | Permiso | Para qué sirve |
 |---|---|
-| `red.departamento` | Comunicarse con un servicio autorizado de departamento |
+| `red.departamento` | Comunicarse con un servicio web propio autorizado por el usuario |
 | `red.google` | Conectar con Google mediante OAuth oficial (`calendar_google`) |
 | `datos.tareas` | Leer o actualizar datos de tareas permitidas |
 | `calendario.leer` | Consultar eventos de Google Calendar |

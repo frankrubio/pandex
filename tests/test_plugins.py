@@ -30,18 +30,18 @@ class Manifiestos(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             carpeta = Path(tmp)
             manifest = {
-                "id": "depa",
-                "nombre": "Departamento",
+                "id": "agenda_privada",
+                "nombre": "Agenda Privada",
                 "version": "1.0.0",
-                "entrada": "depa.py",
-                "descripcion": "Tareas del departamento",
+                "entrada": "agenda.py",
+                "descripcion": "Tareas personales",
                 "permisos": ["red.departamento", "datos.tareas", "avisos.locales"],
                 "licencia": "MIT",
             }
             (carpeta / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-            (carpeta / "depa.py").write_text("class Task:\n    id = 'depa'\n", encoding="utf-8")
+            (carpeta / "agenda.py").write_text("class Task:\n    id = 'agenda_privada'\n", encoding="utf-8")
             data = plugins.leer_manifest(carpeta)
-        self.assertEqual(data["id"], "depa")
+        self.assertEqual(data["id"], "agenda_privada")
         self.assertIn("datos.tareas", data["permisos"])
 
     def test_manifest_rechaza_permisos_y_rutas_inseguras(self):
@@ -76,52 +76,53 @@ class Manifiestos(unittest.TestCase):
         """PLG-01/PLG-05: plugin personal válido carga y adjunta su manifiesto."""
         with tempfile.TemporaryDirectory() as tmp:
             carpeta = Path(tmp)
-            plugin = carpeta / "depa"
+            plugin = carpeta / "agenda_privada"
             plugin.mkdir()
             (plugin / "manifest.json").write_text(json.dumps({
-                "id": "depa",
-                "nombre": "Departamento",
+                "id": "agenda_privada",
+                "nombre": "Agenda Privada",
                 "version": "1.0.0",
-                "entrada": "depa.py",
+                "entrada": "agenda.py",
                 "licencia": "MIT",
                 "permisos": ["datos.tareas", "avisos.locales"],
             }), encoding="utf-8")
-            (plugin / "depa.py").write_text(
+            (plugin / "agenda.py").write_text(
                 "class Task:\n"
-                "    id = 'depa'\n"
-                "    nombre = 'Departamento'\n"
+                "    id = 'agenda_privada'\n"
+                "    nombre = 'Agenda Privada'\n"
                 "    def run(self, ctx):\n"
                 "        return {'ok': True, 'resumen': 'Listo'}\n",
                 encoding="utf-8",
             )
             encontradas = plugins.descubrir_personales(carpeta)
-        self.assertEqual([t.id for t in encontradas], ["depa"])
-        self.assertEqual(encontradas[0].plugin_manifest["id"], "depa")
+        self.assertEqual([t.id for t in encontradas], ["agenda_privada"])
+        self.assertEqual(encontradas[0].plugin_manifest["id"], "agenda_privada")
 
     def test_instalar_zip_personal_usa_el_id_del_manifest(self):
         """PLG-02/PLG-05: instala en carpeta/<id> validando el manifest."""
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            archivo = base / "depa.zip"
+            archivo = base / "agenda.zip"
             personal = base / "personales"
             _crear_zip(archivo, {
-                "manifest.json": {
-                    "id": "depa",
-                    "nombre": "Departamento",
+                "agenda-v1/manifest.json": {
+                    "id": "agenda_privada",
+                    "nombre": "Agenda Privada",
                     "version": "1.0.0",
-                    "entrada": "depa.py",
+                    "entrada": "agenda.py",
                     "licencia": "MIT",
                     "permisos": ["datos.tareas"],
                 },
-                "depa.py": "class Task:\n    id = 'depa'\n",
+                "agenda-v1/agenda.py": "class Task:\n    id = 'agenda_privada'\n",
             })
             destino = plugins.instalar_personal(archivo, personal)
-            self.assertEqual(destino, personal / "depa")
+            self.assertEqual(destino, personal / "agenda_privada")
             self.assertTrue((destino / "manifest.json").is_file())
+            self.assertTrue((destino / "agenda.py").is_file())
 
     def test_sembrar_conectores_crea_plugins_fuera_del_repo(self):
-        """PLG-14/P5: siembra calendar_google con docs MIT y sin imports pesados arriba."""
-        pesados = ("PyQt6", "pandex.calendar_google", "pandex.depa", "requests", "selenium")
+        """PLG-14/P5: siembra calendar_google con docs MIT, aviso Beta y sin imports pesados arriba."""
+        pesados = ("PyQt6", "pandex.calendar_google", "requests", "selenium")
         with tempfile.TemporaryDirectory() as tmp:
             personal = Path(tmp) / "plugins_personales"
             sembrados = plugins.sembrar_conectores(personal)
@@ -249,28 +250,28 @@ class TiendaYPermisos(unittest.TestCase):
             with self.assertRaises(plugins.ErrorPaquete):
                 plugins.instalar_del_catalogo("inexistente", personal)
             with self.assertRaises(plugins.ErrorPaquete):
-                plugins.instalar_del_catalogo("depa", personal)
+                plugins.instalar_del_catalogo("no_oficial", personal)
 
     def test_plugin_personal_oculto_en_tienda_se_carga_pero_no_sale_en_tienda(self):
         """PLG-08/PLG-12: plugin personal con oculto_en_tienda no aparece en la tienda, pero sí carga."""
         with tempfile.TemporaryDirectory() as tmp:
             personal = Path(tmp) / "plugins_personales"
-            oculto = personal / "depa"
+            oculto = personal / "oculto_privado"
             oculto.mkdir(parents=True)
             (oculto / "manifest.json").write_text(json.dumps({
-                "id": "depa",
-                "nombre": "Mi Depa",
+                "id": "oculto_privado",
+                "nombre": "Plugin Privado",
                 "version": "1.0.0",
-                "entrada": "depa.py",
+                "entrada": "privado.py",
                 "descripcion": "Turnos privados",
                 "licencia": "MIT",
                 "oculto_en_tienda": True,
                 "permisos": ["red.departamento", "avisos.locales", "almacenamiento.plugin"],
             }), encoding="utf-8")
-            (oculto / "depa.py").write_text(
+            (oculto / "privado.py").write_text(
                 "class Task:\n"
-                "    id = 'depa'\n"
-                "    nombre = 'Mi Depa'\n"
+                "    id = 'oculto_privado'\n"
+                "    nombre = 'Plugin Privado'\n"
                 "    def run(self, ctx):\n"
                 "        return {'ok': True, 'resumen': 'Listo'}\n",
                 encoding="utf-8",
@@ -280,11 +281,11 @@ class TiendaYPermisos(unittest.TestCase):
             self.assertTrue(manifest["oculto_en_tienda"])
             ids_tienda = {x["id"] for x in plugins.listar_tienda(personal)}
             self.assertEqual(ids_tienda, {"calendar_google"})
-            self.assertNotIn("depa", ids_tienda)
+            self.assertNotIn("oculto_privado", ids_tienda)
 
             cargadas = {t.id: t for t in plugins.descubrir_personales(personal)}
-            self.assertIn("depa", cargadas)
-            self.assertTrue(cargadas["depa"].run(SimpleNamespace(entrada=None))["ok"])
+            self.assertIn("oculto_privado", cargadas)
+            self.assertTrue(cargadas["oculto_privado"].run(SimpleNamespace(entrada=None))["ok"])
 
     def test_exigir_permiso_rechaza_permiso_no_declarado(self):
         """PLG-11: exigir_permiso lanza ErrorPermisoPlugin cuando falta el permiso en manifest."""
@@ -406,12 +407,14 @@ class TiendaYPermisos(unittest.TestCase):
         self.assertEqual([t.id for t in cargadas], ["bueno"])
 
     def test_conectores_sembrados_respetan_permisos_y_contrato(self):
-        """PLG-11/P5: conector calendar_google verifica permisos y funciona."""
+        """PLG-11/P5: conector calendar_google verifica permisos, formatea 12h y no revive al eliminarse."""
         with tempfile.TemporaryDirectory() as tmp:
             personal = Path(tmp) / "plugins_personales"
             plugins.sembrar_conectores(personal)
             tareas = {t.id: t for t in plugins.descubrir_personales(personal)}
             self.assertEqual(set(tareas), {"calendar_google"})
+            self.assertIn("Beta", plugins.CATALOGO_OFICIAL["calendar_google"]["nombre"])
+            self.assertIn("recomendable todavía no usarla", plugins.leer_guia(personal, "calendar_google"))
 
             cal_t = tareas["calendar_google"]
             cal_t.plugin_manifest = {"id": "calendar_google", "permisos": ["red.google"]}
@@ -419,14 +422,20 @@ class TiendaYPermisos(unittest.TestCase):
                 cal_t.run(SimpleNamespace(entrada=None))
             cal_t.plugin_manifest = dict(plugins.CATALOGO_OFICIAL["calendar_google"])
             from pandex import calendar_google as mod_cal
-            with mock.patch.object(mod_cal, "consultar_eventos", return_value=[{"summary": "Clase", "start": {"dateTime": "2026-11-22T10:00:00"}}]):
+            with mock.patch.object(mod_cal, "consultar_eventos", return_value=[{"summary": "Clase", "start": {"dateTime": "2026-11-22T19:00:00"}}]):
                 res_cal = cal_t.run(SimpleNamespace(entrada=None))
             self.assertTrue(res_cal["ok"])
             self.assertIn("1 evento", res_cal["resumen"])
             self.assertIn("Clase", res_cal["informe"])
+            self.assertIn("7:00 p. m.", res_cal["informe"])
 
-    def test_zip_mayor_al_limite_y_enlaces_simbolicos_se_rechazan(self):
-        """PLG-04: ZIP mayor al límite o con enlaces simbólicos se rechaza sin escribir destino."""
+            import shutil as _sh
+            _sh.rmtree(personal / "calendar_google")
+            plugins.sembrar_conectores(personal)
+            self.assertFalse((personal / "calendar_google").exists())
+
+    def test_zip_mayor_al_limite_enlaces_y_demasiados_archivos_se_rechazan(self):
+        """PLG-04: ZIP mayor al límite, con enlaces simbólicos o demasiados archivos se rechaza."""
         import stat
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -436,6 +445,12 @@ class TiendaYPermisos(unittest.TestCase):
             with mock.patch.object(plugins, "MAX_PAQUETE", 50):
                 with self.assertRaises(plugins.ErrorPaquete):
                     plugins.instalar_zip(grande, base / "dest1")
+
+            muchos = base / "muchos.zip"
+            _crear_zip(muchos, {f"f_{i}.txt": "ok" for i in range(6)})
+            with mock.patch.object(plugins, "MAX_ARCHIVOS_ZIP", 5):
+                with self.assertRaises(plugins.ErrorPaquete):
+                    plugins.instalar_zip(muchos, base / "dest_muchos")
 
             enlace = base / "symlink.zip"
             with zipfile.ZipFile(enlace, "w") as zf:

@@ -91,7 +91,7 @@ def plan(raiz=RAIZ, conservar_config=True, con_venv=True, borrar_personales=Fals
     if datos.exists():
         personal = (datos / "plugins_personales").resolve()
         if borrar_personales:
-            borrables.append(personal)
+            borrables.append(datos)
         else:
             if personal.is_dir():
                 borrables.extend(

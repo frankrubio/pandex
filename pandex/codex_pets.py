@@ -65,6 +65,15 @@ DESTACADOS = (
         uploaded_at="2026-05-02T11:07:48Z",
     ),
     _entrada(
+        "i-rocky",
+        "IRocky",
+        "creature",
+        "A compact faceless stone spider-like digital pet inspired by the Rocky plush reference, with green mineral glow spots.",
+        "1777751907520",
+        likes=15,
+        uploaded_at="2026-05-02T19:58:27Z",
+    ),
+    _entrada(
         "guga",
         "咕嘎",
         "person",
@@ -363,10 +372,25 @@ def _pet_id_seguro(pet):
     return limpio or "mascota"
 
 
+_URLOPEN_ORIGINAL = urllib.request.urlopen
+
+
+class _RedireccionSegura(urllib.request.HTTPRedirectHandler):
+    """Valida el destino de cada redirección contra ``red.CODEX_PETS`` antes de seguirla."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        red.exigir(newurl, red.CODEX_PETS)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_RedireccionSegura())
+
+
 def _leer_respuesta(url, timeout=TIMEOUT, limite=MAX_DESCARGA):
     red.exigir(url, red.CODEX_PETS)
     req = urllib.request.Request(url, headers=_HEADERS)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    abrir = _OPENER.open if urllib.request.urlopen is _URLOPEN_ORIGINAL else urllib.request.urlopen
+    with abrir(req, timeout=timeout) as resp:
         final_url = getattr(resp, "geturl", lambda: "")()
         if isinstance(final_url, str) and final_url:
             red.exigir(final_url, red.CODEX_PETS)
@@ -390,7 +414,7 @@ def buscar_catalogo(query="", kind="all", sort="popular", page=1, page_size=24):
 
     params = {"sort": orden, "page": pagina, "pageSize": tamano}
     if q:
-        params["query"] = q
+        params["q"] = q
     if categoria != "all":
         params["kind"] = categoria
 

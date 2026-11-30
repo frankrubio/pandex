@@ -99,7 +99,7 @@ def separar_extension(nombre_real):
 
 def nombre_destino(titulo, nombre_real, limite=200):
     """El nombre que muestra Canvas en el módulo, con la extensión correcta garantizada."""
-    base = limpiar_nombre(titulo) if titulo and titulo.strip() else limpiar_nombre(nombre_real)
+    base = limpiar_nombre(titulo) if titulo and titulo.strip() else (limpiar_nombre(nombre_real) if nombre_real else "")
     ext = separar_extension(nombre_real)
     if ext and not base.lower().endswith(ext.lower()):
         base += ext

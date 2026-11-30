@@ -32,6 +32,13 @@ class Task:
         return dialogo.resultado
 
     def run(self, ctx):
+        carpeta = (ctx.entrada or {}).get("carpeta") or ""
+        if carpeta:
+            from pandex import onedrive
+
+            problema = onedrive.asegurar(carpeta)
+            if problema:
+                return {"ok": False, "resumen": f"⚠ {problema}"}
         # en un proceso aparte: al terminar se libera la memoria del conversor (~110 MB)
         if ctx.params.get("proceso_aparte", True):
             return convertir_aparte(ctx)

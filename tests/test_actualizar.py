@@ -75,11 +75,12 @@ class AplicarZip(unittest.TestCase):
         self.assertEqual((self.raiz / "main.py").read_text(encoding="utf-8"), "viejo")
 
     def test_rutas_que_se_salen_se_rechazan(self):
-        malo = self.tmp / "malo.zip"
-        with zipfile.ZipFile(malo, "w") as z:
-            z.writestr("pandex-main/../../fuera.txt", "x")
-        with self.assertRaises(actualizar.ErrorActualizacion):
-            actualizar.aplicar(self.raiz, zip_local=malo)
+        for entrada in ("pandex-main/../../fuera.txt", "pandex-main\\..\\..\\fuera.txt", "C:\\windows\\fuera.txt"):
+            malo = self.tmp / "malo.zip"
+            with zipfile.ZipFile(malo, "w") as z:
+                z.writestr(entrada, "x")
+            with self.subTest(entrada=entrada), self.assertRaises(actualizar.ErrorActualizacion):
+                actualizar.aplicar(self.raiz, zip_local=malo)
         self.assertFalse((self.tmp / "fuera.txt").exists())
 
 

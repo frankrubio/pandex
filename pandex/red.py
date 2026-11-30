@@ -22,8 +22,16 @@ class ErrorRed(RuntimeError):
 def host(url):
     try:
         partes = urlsplit(str(url))
-        return (partes.hostname or "").lower() if partes.scheme in ("http", "https") and not partes.username \
-            else ""
+        nombre = (partes.hostname or "").lower().rstrip(".")
+        if (
+            partes.scheme not in ("http", "https")
+            or partes.username
+            or partes.password
+            or not nombre
+            or ".." in nombre
+        ):
+            return ""
+        return nombre
     except ValueError:
         return ""
 
@@ -39,7 +47,11 @@ def exigir(url, permitidos, solo_https=True):
 def exigir_subdominio(url, sufijos, solo_https=True):
     """Lanza ``ErrorRed`` si ``url`` no coincide con un dominio o subdominio permitido."""
     destino = host(url)
-    if not destino or (solo_https and not str(url).lower().startswith("https://")):
+    if (
+        not destino
+        or any(not etiqueta for etiqueta in destino.split("."))
+        or (solo_https and not str(url).lower().startswith("https://"))
+    ):
         raise ErrorRed(f"Pandex no se conecta a «{destino or url}»: no está en su lista (docs/privacidad.md).")
     for sufijo in sufijos:
         s = str(sufijo).strip().lower()

@@ -6,10 +6,11 @@ import http.server
 import json
 import secrets
 import threading
+import time
 import urllib.parse
 import urllib.request
 import webbrowser
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from . import credenciales, horas, red, rutas
@@ -83,7 +84,10 @@ def leer_cliente_json(ruta):
 
 def esta_conectado(carpeta=None):
     """Indica si existen el refresh token en almacén seguro y ``client_id`` en estado."""
-    return bool(credenciales.leer(REFRESH_KEY) and leer_estado(carpeta).get("client_id"))
+    estado = leer_estado(carpeta)
+    if not estado.get("client_id") or estado.get("conectado") is False:
+        return False
+    return bool(credenciales.leer(REFRESH_KEY))
 
 
 def crear_evento(payload, autorizado=False):
@@ -176,21 +180,37 @@ def conectar(client_id, timeout=300, client_secret="", carpeta=None):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             consulta = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            recibido.update(consulta)
-            respuesta = b"Puedes cerrar esta ventana y volver a Pandex."
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.send_header("Content-Length", str(len(respuesta)))
-            self.end_headers()
-            self.wfile.write(respuesta)
-            terminado.set()
+            if "code" not in consulta and "error" not in consulta:
+                # ignorar peticiones auxiliares del navegador (p. ej. /favicon.ico)
+                self.send_response(204)
+                self.end_headers()
+                return
+            if not terminado.is_set():
+                recibido.update(consulta)
+                respuesta = b"Puedes cerrar esta ventana y volver a Pandex."
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(respuesta)))
+                self.end_headers()
+                self.wfile.write(respuesta)
+                terminado.set()
+            else:
+                self.send_response(204)
+                self.end_headers()
 
         def log_message(self, _formato, *_args):
             return
 
     servidor = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    servidor.timeout = 0.5
     puerto = servidor.server_address[1]
-    hilo = threading.Thread(target=servidor.handle_request, daemon=True)
+    limite_tiempo = time.monotonic() + max(1, timeout)
+
+    def _servir():
+        while not terminado.is_set() and time.monotonic() < limite_tiempo:
+            servidor.handle_request()
+
+    hilo = threading.Thread(target=_servir, daemon=True)
     hilo.start()
     redirect = f"http://127.0.0.1:{puerto}/"
     consulta = urllib.parse.urlencode({
@@ -284,9 +304,12 @@ def consultar_eventos(desde=None, hasta=None, carpeta=None):
     """Consulta próximos eventos de Google Calendar validando el host remoto."""
     token = _access_token(carpeta=carpeta)
     cal_id = _calendar_id(carpeta)
-    parametros = {"calendarId": cal_id, "singleEvents": "true", "orderBy": "startTime", "maxResults": "100"}
-    if desde:
-        parametros["timeMin"] = desde
+    parametros = {"singleEvents": "true", "orderBy": "startTime", "maxResults": "100"}
+    if desde is not None:
+        if desde:
+            parametros["timeMin"] = desde
+    else:
+        parametros["timeMin"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     if hasta:
         parametros["timeMax"] = hasta
     cal_ruta = urllib.parse.quote(cal_id, safe="")

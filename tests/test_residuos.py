@@ -16,13 +16,24 @@ class DesinstalarConPluginsPersonales(unittest.TestCase):
     def test_conserva_plugins_personales_por_defecto(self):
         with tempfile.TemporaryDirectory() as tmp:
             datos = Path(tmp) / "DATOS"
-            personal = datos / "plugins_personales" / "depa"
+            personal = datos / "plugins_personales" / "notas_propias"
             personal.mkdir(parents=True)
             (personal / "manifest.json").write_text("{}", encoding="utf-8")
             pasos = desinstalar.plan(datos=datos)
             rutas_borrado = {r.resolve() for paso in pasos for r in paso.rutas}
             self.assertFalse(personal.resolve() in rutas_borrado)
             self.assertTrue(datos.exists())
+
+    def test_borrar_personales_incluye_toda_la_carpeta_de_datos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            datos = Path(tmp) / "DATOS"
+            personal = datos / "plugins_personales" / "notas_propias"
+            personal.mkdir(parents=True)
+            (personal / "manifest.json").write_text("{}", encoding="utf-8")
+            (datos / "sesion_canvas.json").write_text("{}", encoding="utf-8")
+            pasos = desinstalar.plan(datos=datos, borrar_personales=True)
+            rutas_borrado = {r.resolve() for paso in pasos for r in paso.rutas}
+            self.assertIn(datos.resolve(), rutas_borrado)
 
 
 class PipSinCache(unittest.TestCase):

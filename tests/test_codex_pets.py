@@ -98,10 +98,10 @@ class CodexPetsCatalogoYRed(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_destacados_curados_completos(self):
-        self.assertEqual(len(codex_pets.DESTACADOS), 32)
+        self.assertEqual(len(codex_pets.DESTACADOS), 33)
         ids = {p["id"] for p in codex_pets.DESTACADOS}
         esperados = {
-            "rusty", "guga", "clawd", "ferris-rust-crab", "shigure-ui", "gemini-luna",
+            "rusty", "i-rocky", "guga", "clawd", "ferris-rust-crab", "shigure-ui", "gemini-luna",
             "frieren", "anya", "yorha-sit-2b", "miku", "nezu", "goku", "makima",
             "roxy-pixel", "kirby", "pika", "doro", "mammum", "monthly-salary-cat",
             "clippit", "dario", "luoxiaohei2d", "xilian", "xiaoba", "duodong", "rust-logo",
@@ -133,7 +133,7 @@ class CodexPetsCatalogoYRed(unittest.TestCase):
         url, ua = peticiones[0]
         self.assertEqual(ua, "Pandex")
         qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
-        self.assertEqual(qs["query"], ["rust"])
+        self.assertEqual(qs["q"], ["rust"])
         self.assertEqual(qs["kind"], ["animal"])
         self.assertEqual(qs["sort"], ["new"])
         self.assertEqual(qs["page"], ["2"])
@@ -143,7 +143,7 @@ class CodexPetsCatalogoYRed(unittest.TestCase):
             codex_pets.buscar_catalogo(query="", kind="all", sort="popular", page=1, page_size=24)
         qs_all = urllib.parse.parse_qs(urllib.parse.urlsplit(peticiones[1][0]).query)
         self.assertNotIn("kind", qs_all)
-        self.assertNotIn("query", qs_all)
+        self.assertNotIn("q", qs_all)
 
     def test_buscar_catalogo_fallback_offline(self):
         with mock.patch.object(
@@ -156,7 +156,7 @@ class CodexPetsCatalogoYRed(unittest.TestCase):
             res_recent = codex_pets.buscar_catalogo(sort="new", page=1, page_size=5)
 
         self.assertFalse(res_todos["en_linea"])
-        self.assertEqual(res_todos["total"], 32)
+        self.assertEqual(res_todos["total"], 33)
         self.assertEqual(len(res_todos["pets"]), 24)
         self.assertFalse(res_animal["en_linea"])
         self.assertEqual([p["id"] for p in res_animal["pets"]], ["ferris-rust-crab"])
@@ -181,6 +181,12 @@ class CodexPetsCatalogoYRed(unittest.TestCase):
                     destino=self.tmp / "personajes",
                 )
             abrir.assert_not_called()
+
+        manejador = codex_pets._RedireccionSegura()
+        req = codex_pets.urllib.request.Request("https://codex-pets.net/api/pets")
+        for malo in ("https://otro.ejemplo.com/pet.zip", "http://codex-pets.net/pet.zip"):
+            with self.subTest(redirect=malo), self.assertRaises(red.ErrorRed):
+                manejador.redirect_request(req, None, 302, "Found", {}, malo)
 
     def test_limite_cache_miniaturas_maximo_60(self):
         cache = self.tmp / "datos" / "cache_codex_pets"

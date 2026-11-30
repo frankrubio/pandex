@@ -9,9 +9,9 @@ APScheduler==3.11.3
 # Sincronizar Canvas: tu navegador (Firefox, Chrome o Edge) solo para iniciar sesión, y la API de Canvas
 selenium==4.51.0
 requests==2.34.2
-keyring==25.6.0
+keyring==25.7.0
 
 # Personajes propios e íconos
-pillow==12.3.0
+pillow==13.0.0
 
 # «Convertir a Markdown» es opcional: requirements-markdown.txt (unos 280 MB más)

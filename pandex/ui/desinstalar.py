@@ -28,11 +28,12 @@ def _borrar_venv_al_salir():
     Espera con ``ping`` y no con ``timeout``: sin consola (DETACHED_PROCESS), ``timeout``
     termina al instante y el ``.venv`` se borraría mientras Pandex aún lo usa.
     """
-    venv = RAIZ / ".venv"
-    if not venv.exists():
+    objetivos = [ruta for ruta in (RAIZ / ".venv", RAIZ / ".python") if ruta.exists()]
+    if not objetivos:
         return
+    borrados = " & ".join(f'rmdir /s /q "{ruta}"' for ruta in objetivos)
     subprocess.Popen(
-        ["cmd", "/c", f'ping -n 6 127.0.0.1 >nul & rmdir /s /q "{venv}"'],
+        ["cmd", "/c", f"ping -n 6 127.0.0.1 >nul & {borrados}"],
         creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0),
         close_fds=True,
     )

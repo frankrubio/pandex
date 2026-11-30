@@ -57,8 +57,12 @@ class Registro(unittest.TestCase):
         self.logger.warning("Cookie: canvas_session=otro; _csrf_token=xyz")
         self.logger.warning("GET https://canvas.ejemplo.edu/files/1/download?download_frd=1&verifier=QWERTY99")
         self.logger.error("error inesperado:\n%s", f"Traceback...\nValueError: token {SECRETO} inválido")
+        try:
+            raise ValueError("fallo client_secret=SEC999&code_verifier=VER888")
+        except ValueError:
+            self.logger.exception("traza con secretos")
         texto = self._leido()
-        for secreto in (SECRETO, "abc.def-123", "otro", "xyz", "QWERTY99"):
+        for secreto in (SECRETO, "abc.def-123", "otro", "xyz", "QWERTY99", "SEC999", "VER888"):
             self.assertNotIn(secreto, texto)
         self.assertIn("[oculto]", texto)
         self.assertIn("download_frd=1", texto)  # lo que no es secreto se queda
@@ -120,7 +124,8 @@ class Red(unittest.TestCase):
 
         red.exigir("https://raw.githubusercontent.com/x", red.GITHUB)
         for url in ("https://raw.githubusercontent.com.ejemplo.com/x", "http://raw.githubusercontent.com/x",
-                    "https://usuario@ejemplo.com/x", "file:///etc/passwd", "no es una url"):
+                    "https://usuario@ejemplo.com/x", "https://usuario:clave@github.com/x",
+                    "file:///etc/passwd", "no es una url"):
             with self.subTest(url=url), self.assertRaises(red.ErrorRed):
                 red.exigir(url, red.GITHUB)
 
@@ -129,13 +134,13 @@ class Red(unittest.TestCase):
 
         self.assertIn("accounts.google.com", red.GOOGLE)
         self.assertIn("drive.google.com", red.GOOGLE_DRIVE)
-        sufijos = (".supabase.co", ".vercel.app", "exacto.ejemplo.com")
-        for url in ("https://abc.supabase.co/rest/v1", "https://mi-app.vercel.app/", "https://exacto.ejemplo.com/a"):
+        sufijos = (".api.ejemplo.edu", ".app.ejemplo.org", "exacto.ejemplo.com")
+        for url in ("https://mi.api.ejemplo.edu/rest/v1", "https://mi-app.app.ejemplo.org/", "https://exacto.ejemplo.com/a"):
             with self.subTest(ok=url):
                 self.assertEqual(red.exigir_subdominio(url, sufijos), url)
-        for url in ("https://supabase.co.evil.com/x", "https://evilsupabase.co/x", "https://.supabase.co/x",
-                    "https://sub.exacto.ejemplo.com/x", "http://abc.supabase.co/x",
-                    "https://usuario@abc.supabase.co/x", "file:///etc/passwd"):
+        for url in ("https://api.ejemplo.edu.evil.com/x", "https://evilapi.ejemplo.edu/x", "https://.api.ejemplo.edu/x",
+                    "https://..api.ejemplo.edu/x", "https://sub.exacto.ejemplo.com/x", "http://mi.api.ejemplo.edu/x",
+                    "https://usuario@mi.api.ejemplo.edu/x", "https://u:p@mi.api.ejemplo.edu/x", "file:///etc/passwd"):
             with self.subTest(malo=url), self.assertRaises(red.ErrorRed):
                 red.exigir_subdominio(url, sufijos)
 

@@ -469,7 +469,13 @@ class PandexApp(QObject):
 
     def _abrir_configuracion(self):
         self._me_usan()
-        dlg = _clase_ui("DialogoConfiguracion")(
+        clase = _clase_ui("DialogoConfiguracion")
+        abierto = next((d for d in self._dialogos if isinstance(clase, type) and isinstance(d, clase)), None)
+        if abierto:
+            abierto.raise_()
+            abierto.activateWindow()
+            return
+        dlg = clase(
             self.config,
             self.tareas,
             al_buscar_actualizaciones=self.buscar_actualizaciones,
@@ -477,7 +483,8 @@ class PandexApp(QObject):
             al_cambiar_extensiones=lambda: self._recargar_tareas(silencioso=True),
             al_configurar_tarea=self._configurar,
         )
-        if dlg.exec():
+
+        def aplicar():
             self.mascota.recargar_apariencia()
             self.programador.montar(self.tareas)
             self._menu_bandeja = self._construir_menu(parent=None)  # el modo programador cambia el menú
@@ -486,6 +493,13 @@ class PandexApp(QObject):
             self.aplicar_logo()
             self.bandeja.setToolTip(self.config.mascota.get("nombre", "Pandex"))
             self.mascota.decir("Configuración guardada.", tipo="exito")
+
+        self._dialogos.append(dlg)
+        dlg.accepted.connect(aplicar)
+        dlg.finished.connect(lambda _r, d=dlg: self._dialogos.remove(d) if d in self._dialogos else None)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     def actualizar_despertador(self):
         """Modo «a la hora»: que el sistema abra Pandex a la hora de cada tarea."""
