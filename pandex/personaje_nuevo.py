@@ -38,6 +38,10 @@ ALTO_MAX = 416       # más alto no se nota en pantalla y solo ocupa memoria
 MARGEN = 2
 TOLERANCIA = 40      # qué tan parecido al color de las esquinas cuenta como fondo
 MAX_ZIP = 40 * 1024 * 1024  # un ZIP de mascota pesa pocos KB; más que esto no es una mascota
+MAX_IMAGEN = 25 * 1024 * 1024
+MAX_MANIFIESTO = 512 * 1024
+MAX_PIXELES_TOTAL = 80_000_000
+MAX_FOTOGRAMAS = 240
 
 # Codex Pets: atlas de 8 columnas, cuadros de 192×208 y una fila por animación
 # (0 idle, 1-2 correr, 3 saludar, 4 saltar, 5 falló, 6 esperar, 7 correr, 8 revisar…).
@@ -76,22 +80,37 @@ def nombre_desde_archivo(ruta):
     return texto[:1].upper() + texto[1:] if texto else "Mi personaje"
 
 
+def _leer_entrada_acotada(zf, info, limite):
+    """Lee una entrada de ZIP contando bytes reales descomprimidos (no confía en ``file_size``)."""
+    trozos = []
+    total = 0
+    with zf.open(info) as src:
+        while bloque := src.read(64 * 1024):
+            total += len(bloque)
+            if total > limite:
+                raise ErrorPersonaje("La imagen de ese ZIP es demasiado grande para una mascota.")
+            trozos.append(bloque)
+    return b"".join(trozos)
+
+
 def _manifiesto(ruta):
     """El ``pet.json`` de Codex Pets: el elegido, el del ZIP o el de al lado (o ``{}``)."""
     try:
         if ruta.suffix.lower() == ".json":
+            if ruta.stat().st_size > MAX_MANIFIESTO:
+                return {}
             return json.loads(ruta.read_text(encoding="utf-8"))
         if ruta.suffix.lower() == ".zip":
             with zipfile.ZipFile(ruta) as z:
                 nombre = next((n for n in z.namelist() if Path(n).name.lower() == "pet.json"), None)
                 if not nombre:
                     return {}
-                if z.getinfo(nombre).file_size > 512 * 1024:
-                    return {}
-                return json.loads(z.read(nombre))
+                return json.loads(_leer_entrada_acotada(z, z.getinfo(nombre), MAX_MANIFIESTO))
         vecino = ruta.parent / "pet.json"
-        return json.loads(vecino.read_text(encoding="utf-8")) if vecino.exists() else {}
-    except (OSError, ValueError, zipfile.BadZipFile, KeyError):
+        if vecino.exists() and vecino.stat().st_size <= MAX_MANIFIESTO:
+            return json.loads(vecino.read_text(encoding="utf-8"))
+        return {}
+    except (OSError, ValueError, zipfile.BadZipFile, KeyError, ErrorPersonaje):
         return {}
 
 
@@ -118,9 +137,7 @@ def _abrir(ruta):
             if not candidatos:
                 raise ErrorPersonaje("Ese ZIP no trae ninguna imagen de mascota.")
             info = z.getinfo(candidatos[0])
-            if info.file_size > MAX_ZIP:
-                raise ErrorPersonaje("La imagen de ese ZIP es demasiado grande para una mascota.")
-            return io.BytesIO(z.read(info))
+            return io.BytesIO(_leer_entrada_acotada(z, info, MAX_ZIP))
     except zipfile.BadZipFile as exc:
         raise ErrorPersonaje("Ese ZIP está dañado o no es un ZIP.") from exc
 
@@ -236,11 +253,25 @@ def _leer(ruta):
 
     fuente = _abrir(ruta)
     try:
-        datos = fuente.getvalue() if isinstance(fuente, io.BytesIO) else Path(fuente).read_bytes()
+        if isinstance(fuente, io.BytesIO):
+            datos = fuente.getvalue()
+        else:
+            archivo = Path(fuente)
+            if archivo.stat().st_size > MAX_IMAGEN:
+                raise ErrorPersonaje("Esa imagen es demasiado grande para una mascota.")
+            datos = archivo.read_bytes()
         with Image.open(io.BytesIO(datos)) as im:
             huella = hashlib.sha256(datos).hexdigest()
             if getattr(im, "n_frames", 1) > 1:
-                poses = [c.convert("RGBA") for _, c in zip(range(MAX_POSES), ImageSequence.Iterator(im))]
+                if im.n_frames > MAX_FOTOGRAMAS:
+                    raise ErrorPersonaje("Ese GIF tiene demasiados fotogramas para una mascota.")
+                poses = []
+                pixeles = 0
+                for _, c in zip(range(MAX_POSES), ImageSequence.Iterator(im)):
+                    pixeles += c.size[0] * c.size[1]
+                    if pixeles > MAX_PIXELES_TOTAL:
+                        raise ErrorPersonaje("Esa imagen tiene dimensiones demasiado grandes para una mascota.")
+                    poses.append(c.convert("RGBA"))
                 return [_quitar_fondo(p) for p in poses], {}, huella
             img = im.convert("RGBA")
             rejilla = _rejilla_codex(img, con_manifiesto=bool(_manifiesto(ruta)))

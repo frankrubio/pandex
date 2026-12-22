@@ -53,6 +53,30 @@ class Comprimir(unittest.TestCase):
         with mock.patch.object(comprimir.shutil, "which", return_value=None):
             self.assertFalse(comprimir.reducir_pdf(self.curso / "x.pdf", self.tmp / "y.pdf"))
 
+    def test_no_incluye_enlaces_simbolicos_fuera_de_carpeta(self):
+        secreto = self.tmp / "secreto.txt"
+        secreto.write_text("TOP_SECRET", encoding="utf-8")
+        enlace = self.curso / "fuga.txt"
+        try:
+            enlace.symlink_to(secreto)
+        except OSError:
+            self.skipTest("symlinks no soportados en este sistema")
+        r = comprimir.comprimir(self.curso)
+        with zipfile.ZipFile(r["zip"]) as zf:
+            self.assertNotIn("Calculo/fuga.txt", zf.namelist())
+
+    def test_ghostscript_usa_dsafer_y_flag_f(self):
+        pdf = self.curso / "-inyeccion.pdf"
+        pdf.write_bytes(b"%PDF-1.4")
+        salida = self.tmp / "out.pdf"
+        with mock.patch.object(comprimir.subprocess, "run", return_value=mock.Mock(returncode=1)) as run_mock:
+            comprimir.reducir_pdf(pdf, salida, gs="gs")
+        args = run_mock.call_args.args[0]
+        self.assertIn("-dSAFER", args)
+        self.assertIn("-f", args)
+        self.assertEqual(args[-2], "-f")
+        self.assertEqual(args[-1], str(pdf.resolve()))
+
 
 if __name__ == "__main__":
     unittest.main()

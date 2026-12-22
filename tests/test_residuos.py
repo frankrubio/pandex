@@ -412,18 +412,37 @@ if __name__ == "__main__":
 
 
 class BorrarVenvEnWindows(unittest.TestCase):
-    def test_espera_con_ping_y_no_con_timeout(self):
-        """«timeout» falla al instante sin consola (DETACHED_PROCESS): borraría el .venv en uso."""
+    def test_usa_powershell_encoded_command_sin_inyeccion_cmd(self):
+        """En Windows usa PowerShell con -EncodedCommand y -LiteralPath (evita inyección en cmd.exe)."""
+        import base64
+
         from pandex.ui import desinstalar as ui_desinstalar
 
-        tmp = Path(tempfile.mkdtemp())
+        tmp = Path(tempfile.mkdtemp(prefix="pandex_A&B_%TEMP%_o'neil_"))
         self.addCleanup(__import__("shutil").rmtree, tmp, True)
         (tmp / ".venv").mkdir()
         with mock.patch.object(ui_desinstalar, "RAIZ", tmp), \
                 mock.patch.object(ui_desinstalar.subprocess, "Popen") as popen:
             ui_desinstalar._borrar_venv_al_salir()
-        comando = " ".join(popen.call_args.args[0])
-        self.assertIn("ping -n", comando)
-        self.assertNotIn("timeout", comando)
-        self.assertIn(str(tmp / ".venv"), comando)
+        argv = popen.call_args.args[0]
+        self.assertEqual(argv[0].lower(), "powershell")
+        self.assertIn("-EncodedCommand", argv)
+        self.assertNotIn("cmd", argv[0].lower())
+        script = base64.b64decode(argv[argv.index("-EncodedCommand") + 1]).decode("utf-16le")
+        self.assertIn("Start-Sleep -Seconds 5", script)
+        self.assertIn("-LiteralPath", script)
+        esperado = str(tmp / ".venv").replace("'", "''")
+        self.assertIn(f"'{esperado}'", script)
+
+    def test_desinstalar_ignora_rutas_fuera_de_p3_en_inventario(self):
+        from pandex import desinstalar
+
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, tmp, True)
+        ajeno = tmp / "tesis.desktop"
+        ajeno.write_text("no tocar", encoding="utf-8")
+        with mock.patch.object(desinstalar.inventario, "todo", return_value=[{"ruta": str(ajeno), "que": "falso"}]):
+            pasos = desinstalar.plan(tmp / "raiz", conservar_config=True, con_venv=False, datos=tmp / "datos")
+        rutas = [r for p in pasos for r in p.rutas]
+        self.assertNotIn(ajeno, rutas)
 

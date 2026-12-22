@@ -107,7 +107,22 @@ def actualizar_evento(evento_id, payload, autorizado=False):
 
 
 def revocar(carpeta=None):
-    """Borra credenciales locales y marca desconectado el estado si existe."""
+    """Revoca el token en Google (si hay red), borra credenciales locales y marca desconectado."""
+    refresh = credenciales.leer(REFRESH_KEY)
+    if refresh:
+        try:
+            url = red.exigir("https://oauth2.googleapis.com/revoke", red.GOOGLE)
+            cuerpo = urllib.parse.urlencode({"token": refresh}).encode("ascii")
+            solicitud = urllib.request.Request(
+                url,
+                data=cuerpo,
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                method="POST",
+            )
+            with urllib.request.urlopen(solicitud, timeout=5):
+                pass
+        except Exception:
+            pass  # desconectar debe funcionar incluso sin conexión
     credenciales.borrar(REFRESH_KEY)
     if credenciales.leer(SECRET_KEY):
         credenciales.borrar(SECRET_KEY)
@@ -166,13 +181,17 @@ def _parametros_pkce():
     return verifier, challenge
 
 
-def conectar(client_id, timeout=300, client_secret="", carpeta=None):
+def conectar(client_id, timeout=300, client_secret="", carpeta=None, *, permitir_archivo=False):
     """OAuth de escritorio con PKCE y localhost temporal."""
+    from .log import ocultar
+
     if not isinstance(client_id, str) or not client_id.strip():
         raise ValueError("Escribe el ID de cliente OAuth de Google.")
     cid = client_id.strip()
     secreto = client_secret.strip() if isinstance(client_secret, str) else ""
+    ocultar(secreto)
     verifier, challenge = _parametros_pkce()
+    ocultar(verifier)
     estado = secrets.token_urlsafe(24)
     recibido = {}
     terminado = threading.Event()
@@ -238,6 +257,7 @@ def conectar(client_id, timeout=300, client_secret="", carpeta=None):
     codigo = recibido.get("code")
     if not codigo:
         raise RuntimeError("Google no devolvió un código de autorización.")
+    ocultar(codigo[0])
     parametros_token = {
         "client_id": cid,
         "code": codigo[0],
@@ -261,11 +281,12 @@ def conectar(client_id, timeout=300, client_secret="", carpeta=None):
     except Exception as exc:
         raise RuntimeError("Google no pudo completar la autorización.") from exc
     refresh = tokens.get("refresh_token")
+    ocultar(tokens.get("access_token"), refresh)
     if not refresh:
         raise RuntimeError("Google no devolvió una credencial renovable.")
-    credenciales.guardar(REFRESH_KEY, refresh)
+    credenciales.guardar(REFRESH_KEY, refresh, permitir_archivo=permitir_archivo)
     if secreto:
-        credenciales.guardar(SECRET_KEY, secreto)
+        credenciales.guardar(SECRET_KEY, secreto, permitir_archivo=permitir_archivo)
     guardar_estado(carpeta, client_id=cid, conectado=True)
     return True
 
@@ -297,6 +318,9 @@ def _access_token(client_id=None, carpeta=None):
     token = data.get("access_token")
     if not token:
         raise RuntimeError("Google no renovó el acceso.")
+    from .log import ocultar
+
+    ocultar(token, data.get("refresh_token"))
     return token
 
 

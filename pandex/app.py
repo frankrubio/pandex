@@ -357,7 +357,6 @@ class PandexApp(QObject):
         menu.addSeparator()
         seccion("Pandex")
         accion("Configuración…", "engranaje", self._abrir_configuracion)
-        accion("Descargar personajes (Codex Pets)…", "descargar", self.abrir_codex_pets)
         accion("Ver registro", "lista", self._abrir_registro)
         if programador:  # IU-19: a quien solo estudia no le sirve
             accion("Recargar tareas", "recargar", self._recargar_tareas)
@@ -446,7 +445,7 @@ class PandexApp(QObject):
             dlg = _clase_ui("DialogoInforme")(
                 self._nombre_de(task_id), resultado["informe"], resultado.get("carpeta"))
             self._dialogos.append(dlg)
-            dlg.finished.connect(lambda _r, d=dlg: self._dialogos.remove(d))
+            dlg.finished.connect(lambda _r, d=dlg: self._dialogos.remove(d) if d in self._dialogos else None)
             # modo «a la hora»: se cierra cuando ya leíste el resumen
             dlg.finished.connect(lambda _r: QTimer.singleShot(SALIR_TRAS, self._salir_si_toca))
             dlg.show()
@@ -544,7 +543,7 @@ class PandexApp(QObject):
             return
         dlg = clase(self.reiniciar)
         self._dialogos.append(dlg)
-        dlg.finished.connect(lambda _r, d=dlg: self._dialogos.remove(d))
+        dlg.finished.connect(lambda _r, d=dlg: self._dialogos.remove(d) if d in self._dialogos else None)
         dlg.show()
         dlg.raise_()
         dlg.activateWindow()
@@ -603,7 +602,7 @@ class PandexApp(QObject):
             info = {**info, "local": actualizar.version_local()}
         dlg = clase(self.reiniciar, info=info)
         self._dialogos.append(dlg)
-        dlg.finished.connect(lambda _r, d=dlg: self._dialogos.remove(d))
+        dlg.finished.connect(lambda _r, d=dlg: self._dialogos.remove(d) if d in self._dialogos else None)
         dlg.show()
         dlg.raise_()
 

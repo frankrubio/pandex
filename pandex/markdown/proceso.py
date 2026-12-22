@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import traceback
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def convertir_aparte(ctx):
     try:
         hijo = subprocess.Popen(
             [_python(), "-m", "pandex.markdown.proceso"], cwd=str(RAIZ), env=entorno,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace", creationflags=_SIN_VENTANA,
         )
     except OSError as exc:
@@ -48,6 +49,16 @@ def convertir_aparte(ctx):
         from .lote import convertir
 
         return convertir(ctx)
+
+    def _drenar_stderr():
+        if hijo.stderr is None:
+            return
+        for linea_err in hijo.stderr:
+            if linea_err.strip():
+                ctx.log(f"conversión: {linea_err.rstrip()}", "warning")
+
+    hilo_err = threading.Thread(target=_drenar_stderr, daemon=True)
+    hilo_err.start()
 
     resultado = None
     cerrar = getattr(ctx, "al_cancelar", None)
@@ -61,7 +72,13 @@ def convertir_aparte(ctx):
                 if linea.strip():
                     ctx.log(f"conversión: {linea.rstrip()}", "warning")
                 continue
-            mensaje = json.loads(linea[len(MARCA):])
+            try:
+                mensaje = json.loads(linea[len(MARCA):])
+            except json.JSONDecodeError:
+                ctx.log(f"conversión (mensaje inválido): {linea.rstrip()}", "warning")
+                continue
+            if not isinstance(mensaje, dict):
+                continue
             if "progreso" in mensaje:
                 ctx.progreso(*mensaje["progreso"])
             elif "decir" in mensaje:
@@ -70,6 +87,7 @@ def convertir_aparte(ctx):
                 ctx.log(*mensaje["log"])
             elif "resultado" in mensaje:
                 resultado = mensaje["resultado"]
+    hilo_err.join(timeout=1)
     codigo = hijo.returncode
     from ..tareas import si_cancelaron
 

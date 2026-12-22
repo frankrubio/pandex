@@ -551,13 +551,22 @@ def abrir_ventana_normal(nombre, url):
 
     Devuelve el proceso: cuando la persona cierra la ventana, termina. Lanza ``ErrorNavegador``.
     """
+    from urllib.parse import urlsplit
+
+    try:
+        partes = urlsplit(str(url or ""))
+    except ValueError as exc:
+        raise ErrorNavegador("La dirección del navegador no es válida.") from exc
+    host = (partes.hostname or "").lower()
+    if partes.scheme not in ("https", "http") or not host or (partes.scheme == "http" and host not in ("127.0.0.1", "localhost")):
+        raise ErrorNavegador("Pandex solo abre direcciones HTTPS en el navegador.")
     binario = ruta(nombre)
     if binario is None:
         raise SinInstalar(f"No encontré {NOMBRES[nombre]}. Instálalo o elige otro navegador en "
                           "Configuración → Tareas → Sincronizar Canvas.")
     carpeta = carpeta_privada(perfil(nombre, binario))  # PRI-06: tu sesión, solo para ti
     comando = [binario, f"--user-data-dir={carpeta}", "--no-first-run", "--no-default-browser-check",
-               "--disable-background-mode", "--disable-features=msStartupBoost,StartupBoost", url]
+               "--disable-background-mode", "--disable-features=msStartupBoost,StartupBoost", "--", str(url)]
     try:
         return subprocess.Popen(comando)
     except OSError as exc:

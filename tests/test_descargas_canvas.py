@@ -602,11 +602,23 @@ class GoogleDriveCuentaInstitucional(ConCarpetaTemporal):
             self.assertEqual(len(llamadas), 1)
 
             llamadas.clear()
-            r = self.drive._http_get("https://drive.google.com/ok", cookies={"SID": "SEC"})
+            import requests.cookies
+
+            jar = requests.cookies.RequestsCookieJar()
+            jar.set("SID", "SEC", domain=".google.com", path="/")
+            jar.set("GC", "OK", domain=".googleusercontent.com", path="/")
+            r = self.drive._http_get("https://drive.google.com/ok", cookies=jar)
             self.assertEqual(r.status_code, 200)
             self.assertEqual(len(llamadas), 2)
             self.assertEqual(llamadas[1][0], "https://doc-00-00-docs.googleusercontent.com/docs/securesc/abc")
-            self.assertEqual(llamadas[1][1].get("cookies"), {"SID": "SEC"})
+            cookies_enviadas = dict(llamadas[1][1].get("cookies") or {})
+            self.assertNotIn("SID", cookies_enviadas, "cookies .google.com no deben filtrarse a googleusercontent.com")
+            self.assertEqual(cookies_enviadas.get("GC"), "OK")
+
+            llamadas.clear()
+            r2 = self.drive._http_get("https://drive.google.com/ok", cookies={"SID": "SEC"})
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(dict(llamadas[1][1].get("cookies") or {}), {}, "dict plano no se envía a googleusercontent.com")
 
     def test_intentar_descarga_lee_html_con_limite_sin_tocar_text(self):
         class RespHtmlStream:
@@ -644,6 +656,68 @@ class GoogleDriveCuentaInstitucional(ConCarpetaTemporal):
             nombre, escritos = self.drive._intentar_descarga({"id": "123", "tipo": "file"}, destino, [], "UA", 0)
         self.assertEqual(nombre, "Doc.pdf")
         self.assertGreater(escritos, 0)
+
+    def test_canvas_cliente_no_filtra_cookies_en_redireccion_externa(self):
+        import requests
+
+        from pandex.canvas.cliente import Canvas, CanvasError
+
+        cliente = Canvas(
+            "https://uni.instructure.com",
+            [{"name": "canvas_session", "value": "SECRETO_CANVAS"}],  # sin domain
+            "UA",
+        )
+        sesion = cliente._sesion()
+        cookie = next(iter(sesion.cookies))
+        self.assertEqual(cookie.domain, "uni.instructure.com")
+
+        r_redir = mock.MagicMock(status_code=302, headers={"Location": "https://cdn.ejemplo.org/archivo.pdf"}, text="")
+        r_redir.close = mock.Mock()
+        r_ok = mock.MagicMock(status_code=200, headers={"content-type": "application/pdf"}, text="")
+
+        with mock.patch.object(sesion, "get", return_value=r_redir) as ses_get, \
+                mock.patch.object(requests, "get", return_value=r_ok) as req_get:
+            resp = cliente._get("https://uni.instructure.com/courses/1/files/2/download", stream=True)
+        self.assertIs(resp, r_ok)
+        self.assertIs(ses_get.call_args.kwargs.get("allow_redirects"), False)
+        req_get.assert_called_once()
+        self.assertEqual(req_get.call_args.args[0], "https://cdn.ejemplo.org/archivo.pdf")
+        self.assertIs(req_get.call_args.kwargs.get("allow_redirects"), False)
+
+        # API JSON (stream=False) no sigue redirección a host externo
+        with mock.patch.object(sesion, "get", return_value=r_redir):
+            with self.assertRaises(CanvasError):
+                cliente._get("https://uni.instructure.com/api/v1/courses", stream=False)
+
+        # Downgrade a HTTP no local se rechaza
+        r_http = mock.MagicMock(status_code=302, headers={"Location": "http://cdn.ejemplo.org/a.pdf"}, text="")
+        r_http.close = mock.Mock()
+        with mock.patch.object(sesion, "get", return_value=r_http):
+            with self.assertRaises(CanvasError):
+                cliente._get("https://uni.instructure.com/courses/1/files/2/download", stream=True)
+
+    def test_sincronizar_decidir_no_falla_sin_titulo_ni_nombre(self):
+        """C-01: si un ítem no tiene título ni display_name, limpiar_nombre está importado."""
+        from pandex.canvas.estructura import Item
+        from pandex.canvas.sincronizar import Candidato, Sincronizacion
+
+        sync = Sincronizacion.__new__(Sincronizacion)
+        sync.raiz = self.tmp / "Cursos"
+        sync.secciones = {}
+        sync.formato = "Sem {n}"
+        sync.dedupe_por_tamano = False
+        sync.repetidos_cada_semana = False
+        sync._indices = {}
+        sync._res = {"ya": 0, "omitidos": 0, "nuevos": 0, "versiones": 0, "errores": 0, "detalle": []}
+        sync._carpeta_curso = lambda _r: self.tmp / "Cursos" / "Mat"
+        sync._indice = lambda _c, _p: mock.Mock(buscar=lambda *_a, **_k: None)
+        sync._repetidos_de = lambda _r: False
+        sync._ajena = lambda _r, _c: lambda _p: False
+        item = Item(modulo="Sem 1", seccion=None, titulo="", file_id="999:1")
+        cand = Candidato(regla={"carpeta": "Mat"}, curso={"id": 1}, alias="Mat", item=item, semana=1)
+        descargas = sync._decidir([cand], {"999:1": {}}, mock.Mock())
+        self.assertEqual(len(descargas), 1)
+        self.assertEqual(descargas[0].nombre, "999_1")
 
     def test_nombres_sin_titulo_y_colision_drive_no_pierden_archivos(self):
         from pandex.canvas import nombres

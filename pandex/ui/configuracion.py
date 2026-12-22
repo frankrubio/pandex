@@ -1,14 +1,16 @@
 """Ventana «Configuración»: apariencia de la mascota, comportamiento y horario de cada tarea."""
 
+import html
 import re
 import shutil
 
-from PyQt6.QtCore import QLocale, QSize, Qt, QThread, QTime, QUrl, pyqtSignal
+from PyQt6.QtCore import QDateTime, QLocale, QSize, Qt, QThread, QTime, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDateTimeEdit,
     QDialog,
     QFileDialog,
     QFormLayout,
@@ -216,6 +218,10 @@ class DialogoCodexPets(QDialog):
         self._cerrando = False
         self._busqueda_seq = 0
         self._mini_seq = 0
+        self._timer_busqueda = QTimer(self)
+        self._timer_busqueda.setSingleShot(True)
+        self._timer_busqueda.setInterval(350)
+        self._timer_busqueda.timeout.connect(lambda: self._cargar_catalogo(1))
         self._pagina = 1
         self._page_size = 24
         self._total = 0
@@ -382,6 +388,8 @@ class DialogoCodexPets(QDialog):
 
     def _esperar_hilos(self):
         self._cerrando = True
+        if self._timer_busqueda.isActive():
+            self._timer_busqueda.stop()
         for hilo in list(self._hilos):
             if hilo.isRunning():
                 hilo.wait(2000)
@@ -412,10 +420,8 @@ class DialogoCodexPets(QDialog):
         self._cargar_catalogo(1)
 
     def _al_cambiar_busqueda(self, texto):
-        if not texto.strip():
-            self._cargar_catalogo(1)
-            return
         self._filtrar_lista_local(texto)
+        self._timer_busqueda.start()
 
     def _filtrar_lista_local(self, texto):
         q = texto.strip().lower()
@@ -640,6 +646,8 @@ class DialogoConfiguracion(QDialog):
         self._al_desinstalar = al_desinstalar
         self._al_cambiar_extensiones = al_cambiar_extensiones
         self._al_configurar_tarea = al_configurar_tarea
+        self._hilos_conexion = set()
+        self._botones_google = []
         self.setWindowTitle("Configuración de Pandex")
         self.setWindowFlags(
             (self.windowFlags() & ~Qt.WindowType.Dialog & ~Qt.WindowType.WindowStaysOnTopHint)
@@ -730,7 +738,7 @@ class DialogoConfiguracion(QDialog):
         ico = QLabel()
         ico.setPixmap(iconos.icono(icono_nombre).pixmap(16, 16))
         cabecera.addWidget(ico)
-        cabecera.addWidget(QLabel(f"<b>{titulo_texto}</b>"), 1)
+        cabecera.addWidget(QLabel(f"<b>{html.escape(str(titulo_texto), quote=True)}</b>"), 1)
         cabecera.addWidget(badge_widget)
         return cabecera
 
@@ -827,11 +835,17 @@ class DialogoConfiguracion(QDialog):
         evento_caja.setSpacing(8)
         form_evento = QFormLayout()
         form_evento.setVerticalSpacing(8)
+        ahora_redondo = QDateTime.currentDateTime()
+        ahora_redondo = ahora_redondo.addSecs(3600 - (ahora_redondo.time().minute() * 60 + ahora_redondo.time().second()))
         self.cal_titulo = QLineEdit()
-        self.cal_inicio = QLineEdit()
-        self.cal_inicio.setPlaceholderText("2026-11-20T10:00:00-05:00")
-        self.cal_fin = QLineEdit()
-        self.cal_fin.setPlaceholderText("2026-11-20T11:00:00-05:00")
+        self.cal_inicio = QDateTimeEdit(ahora_redondo)
+        self.cal_inicio.setLocale(ESPANOL)
+        self.cal_inicio.setDisplayFormat("dd/MM/yyyy h:mm ap")
+        self.cal_inicio.setCalendarPopup(True)
+        self.cal_fin = QDateTimeEdit(ahora_redondo.addSecs(3600))
+        self.cal_fin.setLocale(ESPANOL)
+        self.cal_fin.setDisplayFormat("dd/MM/yyyy h:mm ap")
+        self.cal_fin.setCalendarPopup(True)
         self.cal_id = QLineEdit()
         form_evento.addRow("Título", self.cal_titulo)
         form_evento.addRow("Inicio", self.cal_inicio)
@@ -848,6 +862,7 @@ class DialogoConfiguracion(QDialog):
         accion_cal.addWidget(actualizar_cal)
         accion_cal.addStretch()
         evento_caja.addLayout(accion_cal)
+        self._botones_google = [conectar_google, consultar_google, desconectar_google, crear_cal, actualizar_cal]
 
         self.cal_panel_evento.setVisible(False)
         self.cal_toggle_evento.toggled.connect(self.cal_panel_evento.setVisible)
@@ -882,37 +897,99 @@ class DialogoConfiguracion(QDialog):
         self.google_secret.setText(secreto)
         self.cal_estado.setText("Credenciales cargadas. Pulsa «Conectar Google» e inicia sesión en el navegador.")
 
+    def _esperar_hilos_conexion(self):
+        for hilo in list(self._hilos_conexion):
+            try:
+                hilo.terminado.disconnect()
+            except TypeError:
+                pass
+            if hilo.isRunning():
+                hilo.wait(2000)
+
+    def done(self, resultado):
+        self._esperar_hilos_conexion()
+        super().done(resultado)
+
+    def closeEvent(self, evento):
+        self._esperar_hilos_conexion()
+        super().closeEvent(evento)
+
+    def _lanzar_conexion(self, fn, *args, accion="conectar", **kwargs):
+        for b in self._botones_google:
+            b.setEnabled(False)
+        trabajador = TrabajadorConexion(lambda: fn(*args, **kwargs))
+        self._hilos_conexion.add(trabajador)
+        trabajador.terminado.connect(lambda ok, texto, a=accion: self._resultado_google(ok, texto, accion=a))
+
+        def _limpiar(h=trabajador):
+            self._hilos_conexion.discard(h)
+            h.deleteLater()
+            for b in self._botones_google:
+                b.setEnabled(True)
+
+        trabajador.finished.connect(_limpiar)
+        trabajador.start()
+
     def _conectar_google(self):
         cliente = self.google_cliente.text().strip()
         if not cliente:
             QMessageBox.warning(self, "Falta el ID", "Escribe el ID de cliente OAuth de Google.")
             return
         secreto = self.google_secret.text().strip()
+        permitir_archivo = False
+        if not credenciales.almacen_disponible():
+            if credenciales.tiene_archivo():
+                permitir_archivo = True
+            else:
+                r = QMessageBox.question(
+                    self,
+                    "Sin llavero seguro",
+                    "Tu sistema no tiene un llavero seguro activo (keyring).\n\n"
+                    "¿Deseas guardar las credenciales en un archivo privado solo de tu usuario "
+                    "(permisos 0600 en ~/.local/share/Pandex/credenciales.json)?",
+                )
+                if r != QMessageBox.StandardButton.Yes:
+                    self.cal_estado.setText("Conexión cancelada: falta un llavero seguro en el sistema.")
+                    return
+                permitir_archivo = True
         self.cal_estado.setText("Abrí Google en tu navegador: inicia sesión y acepta el acceso a Calendar…")
-        trabajador = TrabajadorConexion(calendar_google.conectar, cliente, 300, secreto)
-        trabajador.terminado.connect(lambda ok, texto: self._resultado_google(ok, texto, es_conexion=True))
-        self._trabajador_conexion = trabajador
-        trabajador.start()
+        self._lanzar_conexion(
+            calendar_google.conectar,
+            cliente,
+            300,
+            secreto,
+            permitir_archivo=permitir_archivo,
+            accion="conectar",
+        )
 
-    def _resultado_google(self, ok, texto, es_conexion=False):
+    def _resultado_google(self, ok, texto, accion="conectar", es_conexion=None):
+        if es_conexion is True:
+            accion = "conectar"
         if ok:
-            if es_conexion:
+            self._actualizar_badge(self.cal_badge, "estado_ok", "Conectado")
+            if accion == "conectar":
                 self.google_secret.clear()
-                self._actualizar_badge(self.cal_badge, "estado_ok", "Conectado")
+                plugins.cambiar_activo(rutas.PLUGINS_PERSONALES, "calendar_google", True)
+                if getattr(self, "extensiones_lista", None) is not None:
+                    self._refrescar_extensiones()
+                self._notificar_cambio_extensiones()
                 self.cal_estado.setText("Google Calendar conectado.")
             else:
-                self._actualizar_badge(self.cal_badge, "estado_ok", "Conectado")
                 self.cal_estado.setText(texto)
         else:
-            self.cal_estado.setText(f"No pude conectar: {texto}")
+            prefijos = {
+                "conectar": "No pude conectar",
+                "consultar": "No pude consultar eventos",
+                "crear": "No pude crear el evento",
+                "actualizar": "No pude actualizar el evento",
+            }
+            self.cal_estado.setText(f"{prefijos.get(accion, 'No pude completar la acción')}: {texto}")
 
     def _consultar_google(self):
-        trabajador = TrabajadorConexion(
-            lambda: calendar_google.formatear_eventos(calendar_google.consultar_eventos())
+        self._lanzar_conexion(
+            lambda: calendar_google.formatear_eventos(calendar_google.consultar_eventos()),
+            accion="consultar",
         )
-        trabajador.terminado.connect(lambda ok, texto: self._resultado_google(ok, texto))
-        self._trabajador_conexion = trabajador
-        trabajador.start()
 
     def _desconectar_google(self):
         calendar_google.revocar()
@@ -921,15 +998,18 @@ class DialogoConfiguracion(QDialog):
 
     def _evento_desde_formulario(self):
         titulo = self.cal_titulo.text().strip()
-        inicio = self.cal_inicio.text().strip()
-        fin = self.cal_fin.text().strip()
-        if not titulo or not inicio or not fin:
-            QMessageBox.warning(self, "Faltan datos", "Indica título, inicio y fin del evento.")
+        dt_inicio = self.cal_inicio.dateTime().toPyDateTime().astimezone()
+        dt_fin = self.cal_fin.dateTime().toPyDateTime().astimezone()
+        if not titulo:
+            QMessageBox.warning(self, "Faltan datos", "Indica el título del evento.")
+            return None
+        if dt_fin <= dt_inicio:
+            QMessageBox.warning(self, "Horario inválido", "La hora de fin debe ser posterior a la de inicio.")
             return None
         return {
             "summary": titulo,
-            "start": {"dateTime": inicio},
-            "end": {"dateTime": fin},
+            "start": {"dateTime": dt_inicio.isoformat()},
+            "end": {"dateTime": dt_fin.isoformat()},
         }
 
     def _crear_evento_google(self):
@@ -944,10 +1024,7 @@ class DialogoConfiguracion(QDialog):
         if respuesta != QMessageBox.StandardButton.Yes:
             return
         calendar_google.crear_evento(payload, autorizado=True)
-        trabajador = TrabajadorConexion(calendar_google.crear_evento_google, payload)
-        trabajador.terminado.connect(lambda ok, texto: self._resultado_google(ok, texto))
-        self._trabajador_conexion = trabajador
-        trabajador.start()
+        self._lanzar_conexion(calendar_google.crear_evento_google, payload, accion="crear")
 
     def _actualizar_evento_google(self):
         evento_id = self.cal_id.text().strip()
@@ -963,10 +1040,7 @@ class DialogoConfiguracion(QDialog):
         if respuesta != QMessageBox.StandardButton.Yes:
             return
         calendar_google.actualizar_evento(evento_id, payload, autorizado=True)
-        trabajador = TrabajadorConexion(calendar_google.actualizar_evento_google, evento_id, payload)
-        trabajador.terminado.connect(lambda ok, texto: self._resultado_google(ok, texto))
-        self._trabajador_conexion = trabajador
-        trabajador.start()
+        self._lanzar_conexion(calendar_google.actualizar_evento_google, evento_id, payload, accion="actualizar")
 
     # ---------- Tienda de Extensiones ----------
 
@@ -975,7 +1049,7 @@ class DialogoConfiguracion(QDialog):
         caja = QVBoxLayout(pagina)
         caja.setContentsMargins(0, 0, 0, 0)
         caja.setSpacing(10)
-        caja.addLayout(_titulo("Tienda segura", "Extensiones oficiales revisadas y plugins personales fuera del repositorio."))
+        caja.addLayout(_titulo("Extensiones", "Extensiones oficiales de Pandex y plugins personales (instala solo paquetes de confianza)."))
 
         self.extension_buscar = QLineEdit()
         self.extension_buscar.setPlaceholderText("Buscar extensión por nombre, descripción o permiso…")
@@ -1251,12 +1325,20 @@ class DialogoConfiguracion(QDialog):
                 except plugins.ErrorManifest:
                     pass
                 nuevos = plugins.permisos_nuevos(actuales, manifest["permisos"])
-                cuerpo = f"«{manifest['nombre']}» ya está instalado. ¿Actualizar a {manifest['version']} conservando tu estado?\n\nPermisos:\n{permisos_txt}"
+                cuerpo = (
+                    f"«{manifest['nombre']}» ya está instalado. ¿Actualizar a {manifest['version']} conservando tu estado?\n\n"
+                    f"Permisos:\n{permisos_txt}\n\n"
+                    "Aviso: los plugins personales ejecutan código Python en tu equipo. Instala solo paquetes de confianza."
+                )
                 if nuevos:
                     cuerpo += "\n\nPermisos nuevos solicitados:\n" + self._texto_permisos(nuevos)
                 titulo = "Actualizar plugin personal"
             else:
-                cuerpo = f"{manifest['nombre']} ({manifest['version']}) pide:\n\n{permisos_txt}\n\n¿Instalar este plugin personal?"
+                cuerpo = (
+                    f"{manifest['nombre']} ({manifest['version']}) pide:\n\n{permisos_txt}\n\n"
+                    "Aviso: los plugins personales ejecutan código Python en tu equipo. Instala solo paquetes de confianza.\n\n"
+                    "¿Instalar este plugin personal?"
+                )
                 titulo = "Permisos del plugin"
 
             respuesta = QMessageBox.question(self, titulo, cuerpo)
@@ -1279,6 +1361,10 @@ class DialogoConfiguracion(QDialog):
         entrada = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
         if not entrada or not entrada.get("instalado"):
             return
+        pid = str(entrada.get("id") or "")
+        if not plugins.ID_RE.fullmatch(pid):
+            QMessageBox.warning(self, "Error", "Identificador de plugin no válido.")
+            return
         respuesta = QMessageBox.question(
             self,
             "Eliminar plugin personal",
@@ -1286,8 +1372,19 @@ class DialogoConfiguracion(QDialog):
         )
         if respuesta != QMessageBox.StandardButton.Yes:
             return
-        destino = rutas.PLUGINS_PERSONALES / entrada["id"]
+        base = rutas.PLUGINS_PERSONALES.resolve()
+        destino = (base / pid).resolve()
+        if not destino.is_relative_to(base) or destino == base:
+            QMessageBox.warning(self, "Error", "La ruta del plugin no es válida.")
+            return
+        if pid == "calendar_google":
+            calendar_google.revocar(destino)
         shutil.rmtree(destino, ignore_errors=True)
+        for ruta_meta in (plugins._archivo_registro(rutas.PLUGINS_PERSONALES), plugins.archivo_activos(rutas.PLUGINS_PERSONALES)):
+            datos_meta = plugins._leer_json_dict(ruta_meta)
+            if pid in datos_meta:
+                datos_meta.pop(pid, None)
+                plugins._escribir_json(ruta_meta, datos_meta)
         self._refrescar_extensiones()
         self._notificar_cambio_extensiones()
         QMessageBox.information(self, "Plugin eliminado", f"Eliminé «{entrada['nombre']}».")
@@ -1633,7 +1730,7 @@ class DialogoConfiguracion(QDialog):
             interno = QVBoxLayout(tarjeta)
             interno.setContentsMargins(16, 12, 16, 12)
             cabecera = QHBoxLayout()
-            nombre = QLabel(f"<b>{tarea.nombre}</b>")
+            nombre = QLabel(f"<b>{html.escape(str(tarea.nombre), quote=True)}</b>")
             cabecera.addWidget(nombre, 1)
             activa = QCheckBox("Activa")
             activa.setChecked(bool(opciones.get("activa", True)))
@@ -1676,7 +1773,7 @@ class DialogoConfiguracion(QDialog):
         return pagina
 
     def _fila_repetidos(self, actual):
-        """Elegir si bajar un archivo repetido cada semana (p. ej. el PDF de la AP) siempre o solo una vez."""
+        """Elegir si bajar un archivo repetido cada semana (p. ej. una guía o formulario semanal) siempre o solo una vez."""
         fila = QHBoxLayout()
         fila.addWidget(QLabel("Archivos repetidos cada semana"))
         self.repetidos_canvas = QComboBox()
@@ -1685,7 +1782,7 @@ class DialogoConfiguracion(QDialog):
         indice = self.repetidos_canvas.findData(bool(actual))
         self.repetidos_canvas.setCurrentIndex(max(indice, 0))
         self.repetidos_canvas.setToolTip(
-            "Si en un curso suben el mismo archivo todas las semanas (p. ej. el PDF de la AP),\n"
+            "Si en un curso suben el mismo archivo todas las semanas (p. ej. una guía o formulario semanal),\n"
             "elige si guardarlo solo en la primera semana o en la carpeta de cada semana."
         )
         fila.addWidget(self.repetidos_canvas)
@@ -1719,16 +1816,35 @@ class DialogoConfiguracion(QDialog):
         fila.addStretch()
         return fila
 
+    def _refrescar_widgets_tareas(self):
+        for task_id, (activa, cron) in self.filas.items():
+            opciones = self.config.tarea(task_id)
+            activa.setChecked(opciones.get("activa", True))
+            if cron is not None:
+                tipo, hora = leer_horario(opciones.get("schedule"))
+                cron.tipo.setCurrentIndex(cron.tipo.findData(tipo))
+                cron.hora.setTime(hora)
+                cron.cron.setText(opciones.get("schedule") or "")
+                cron._mostrar()
+        if getattr(self, "navegador_canvas", None) is not None:
+            idx = self.navegador_canvas.findData(self.config.tarea("sync_canvas").get("navegador", "auto"))
+            self.navegador_canvas.setCurrentIndex(max(idx, 0))
+        if getattr(self, "repetidos_canvas", None) is not None:
+            idx = self.repetidos_canvas.findData(bool(self.config.tarea("sync_canvas").get("repetidos_cada_semana", False)))
+            self.repetidos_canvas.setCurrentIndex(max(idx, 0))
+
     def _configurar_tarea(self, tarea):
         if tarea is None:
             return
         if callable(self._al_configurar_tarea):
             self._al_configurar_tarea(tarea)
+            self._refrescar_widgets_tareas()
             return
         from ..tareas import TaskContext
 
         ctx = TaskContext(tarea.id, self.config, lambda _t: None)
         tarea.configurar(ctx)
+        self._refrescar_widgets_tareas()
 
     def _abrir_guia_plugin(self, id_plugin, titulo):
         from . import guia
@@ -1830,10 +1946,15 @@ class DialogoConfiguracion(QDialog):
                     return str(exc)
                 return None
 
+            def _al_instalar(error):
+                nota.setText(error or f"✓ Listo: «{datos['nombre']}» ya está en el menú.")
+                boton.setEnabled(bool(error))
+                if not error:
+                    self._notificar_cambio_extensiones()
+                    self._refrescar_widgets_tareas()
+
             hilo = _Hilo(trabajo)
-            hilo.listo.connect(lambda error: nota.setText(
-                error or f"✓ Listo: «{datos['nombre']}» ya está en el menú."))
-            hilo.listo.connect(lambda error: boton.setEnabled(bool(error)))
+            hilo.listo.connect(_al_instalar)
             hilo.fallo.connect(nota.setText)
             self._hilo_extra = hilo
             hilo.start()
@@ -1892,6 +2013,24 @@ class DialogoConfiguracion(QDialog):
     # ---------- guardar ----------
 
     def _guardar(self):
+        from .. import pendientes
+
+        horarios_nuevos = {}
+        for task_id, (activa, cron) in self.filas.items():
+            if cron is not None:
+                valor = cron.valor()
+                if valor:
+                    try:
+                        pendientes.disparador(valor)
+                    except Exception:
+                        QMessageBox.warning(
+                            self,
+                            "Horario no válido",
+                            f"La expresión cron «{valor}» no es válida. Usa 5 campos (ej. 0 19 * * 1-5).",
+                        )
+                        return
+                horarios_nuevos[task_id] = valor
+
         m = self.config.mascota
         m["nombre"] = self.nombre.text().strip() or "Pandex"
         m["personaje"] = self.personaje.currentData()
@@ -1909,7 +2048,7 @@ class DialogoConfiguracion(QDialog):
             opciones = self.config.tarea(task_id)
             opciones["activa"] = activa.isChecked()
             if cron is not None:
-                opciones["schedule"] = cron.valor()
+                opciones["schedule"] = horarios_nuevos[task_id]
         if getattr(self, "navegador_canvas", None) is not None:
             self.config.tarea("sync_canvas")["navegador"] = self.navegador_canvas.currentData()
         if getattr(self, "repetidos_canvas", None) is not None:

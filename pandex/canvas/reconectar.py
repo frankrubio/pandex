@@ -127,11 +127,17 @@ def adaptar(params, nueva):
 
 def guardar_copia(params, datos):
     """Copia de la configuración de Canvas anterior, por si no te gusta el resultado."""
+    import os
+
     from ..limpieza import COPIAS_DE_CONFIG_QUE_QUEDAN, limitar
+    from ..rutas import carpeta_privada, privado
 
     datos = Path(datos)
-    datos.mkdir(parents=True, exist_ok=True)
+    carpeta_privada(datos)
     copia = datos / f"config-canvas-anterior-{datetime.now():%Y%m%d-%H%M%S}.json"
-    copia.write_text(json.dumps(params, ensure_ascii=False, indent=2), encoding="utf-8")
+    fd = os.open(copia, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(params, fh, ensure_ascii=False, indent=2)
+    privado(copia)
     limitar(datos, "config-canvas-anterior-*.json", COPIAS_DE_CONFIG_QUE_QUEDAN)
     return copia

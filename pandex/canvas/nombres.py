@@ -27,11 +27,25 @@ def palabras(texto):
     return [p for p in re.split(r"[^a-z0-9]+", texto) if p]
 
 
+_RESERVADOS_WIN = frozenset({
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+})
+_CONTROLES_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
 def limpiar_nombre(nombre):
-    """Quita lo que Windows no acepta en un nombre, pero respeta tildes y espacios."""
-    limpio = "".join("-" if c in INVALIDOS_WINDOWS else c for c in str(nombre))
+    """Quita caracteres de control y lo que Windows no acepta en un nombre."""
+    limpio = _CONTROLES_RE.sub("", str(nombre))
+    limpio = "".join("-" if c in INVALIDOS_WINDOWS else c for c in limpio)
     limpio = limpio.replace("\t", " ").strip().rstrip(".")
-    return limpio or "archivo"
+    if not limpio or limpio in (".", ".."):
+        return "sin_nombre"
+    base = Path(limpio).stem
+    if base.upper() in _RESERVADOS_WIN:
+        limpio = f"_{limpio}"
+    return limpio
 
 
 # Carpetas nuevas (spec 008). Las que ya tienes nunca se renombran.

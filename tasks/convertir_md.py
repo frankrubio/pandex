@@ -38,7 +38,7 @@ class Task:
 
             problema = onedrive.asegurar(carpeta)
             if problema:
-                return {"ok": False, "resumen": f"⚠ {problema}"}
+                return {"ok": False, "resumen": problema}
         # en un proceso aparte: al terminar se libera la memoria del conversor (~110 MB)
         if ctx.params.get("proceso_aparte", True):
             return convertir_aparte(ctx)

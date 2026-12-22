@@ -11,15 +11,17 @@ tiene que funcionar aunque la versión nueva venga rota.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-from .rutas import DATOS, RAIZ
+from .rutas import DATOS, RAIZ, carpeta_privada, privado
 
 ARCHIVO = DATOS / "actualizacion.json"
 RESPALDOS = DATOS / "respaldos"
+_VERSION_SEGURA = re.compile(r"^[0-9A-Za-z._-]{1,64}$")
 
 # estados del punto: "probando" (recién actualizado, aún no abrió), "ok" (abrió bien),
 # "devuelta" (no abrió y se volvió sola; falta avisar)
@@ -39,13 +41,30 @@ def leer():
 
 
 def guardar(punto):
-    ARCHIVO.parent.mkdir(parents=True, exist_ok=True)
+    carpeta_privada(ARCHIVO.parent)
     temporal = ARCHIVO.with_name(ARCHIVO.name + ".tmp")
-    with open(temporal, "w", encoding="utf-8") as fh:
+    fd = os.open(temporal, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(punto, fh, ensure_ascii=False, indent=2)
         fh.flush()
         os.fsync(fh.fileno())
     os.replace(temporal, ARCHIVO)
+    privado(ARCHIVO)
+
+
+def _version_segura(hacia):
+    texto = str(hacia or "")
+    if not _VERSION_SEGURA.fullmatch(texto) or ".." in texto:
+        raise ErrorVuelta("El punto de vuelta está dañado; no toqué nada.")
+    return texto
+
+
+def _respaldo_seguro(ruta):
+    base = RESPALDOS.resolve()
+    destino = Path(ruta).resolve()
+    if not destino.is_relative_to(base) or destino == base:
+        raise ErrorVuelta("El punto de vuelta apunta fuera de la carpeta de respaldos; no toqué nada.")
+    return destino
 
 
 def necesarios():
@@ -53,9 +72,14 @@ def necesarios():
     punto = leer()
     if not punto or punto.get("modo") != "zip":
         return set()
-    rutas = {RESPALDOS / f"obsoletos-{punto['hacia']}"} if punto.get("hacia") else set()
+    rutas = set()
+    if punto.get("hacia") and _VERSION_SEGURA.fullmatch(str(punto["hacia"])) and ".." not in str(punto["hacia"]):
+        rutas.add(RESPALDOS / f"obsoletos-{punto['hacia']}")
     if punto.get("respaldo"):
-        rutas.add(Path(punto["respaldo"]))
+        try:
+            rutas.add(_respaldo_seguro(punto["respaldo"]))
+        except ErrorVuelta:
+            pass
     return rutas
 
 
@@ -95,16 +119,17 @@ def _mover(origen, destino):
 
 def _volver_zip(punto, raiz):
     marca = datetime.now().strftime("%Y%m%d-%H%M%S")
-    deshecho = RESPALDOS / f"deshecho-{punto.get('hacia') or 'nueva'}-{marca}"
+    hacia = _version_segura(punto["hacia"]) if punto.get("hacia") else "nueva"
+    deshecho = RESPALDOS / f"deshecho-{hacia}-{marca}"
     agregados = [_relativa(r) for r in punto.get("agregados", [])]
-    respaldo = Path(punto["respaldo"]) if punto.get("respaldo") else None
+    respaldo = _respaldo_seguro(punto["respaldo"]) if punto.get("respaldo") else None
     for relativa in agregados:  # lo que trajo la nueva: se aparta, no se borra
         actual = raiz / relativa
         if actual.is_file():
             _mover(actual, deshecho / relativa)
     if respaldo is not None and respaldo.is_dir():
         for guardado in sorted(respaldo.rglob("*")):
-            if not guardado.is_file():
+            if not guardado.is_file() or guardado.is_symlink():
                 continue
             relativa = guardado.relative_to(respaldo)
             actual = raiz / relativa
@@ -112,11 +137,12 @@ def _volver_zip(punto, raiz):
                 _mover(actual, deshecho / relativa)
             actual.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(guardado, actual)
-    obsoletos = RESPALDOS / f"obsoletos-{punto.get('hacia')}"
-    if punto.get("hacia") and obsoletos.is_dir():  # lo que la nueva apartó y la anterior usa
-        for apartado in sorted(obsoletos.rglob("*")):
-            if apartado.is_file() and not (raiz / apartado.relative_to(obsoletos)).exists():
-                _mover(apartado, raiz / apartado.relative_to(obsoletos))
+    if punto.get("hacia"):
+        obsoletos = RESPALDOS / f"obsoletos-{hacia}"
+        if obsoletos.is_dir():  # lo que la nueva apartó y la anterior usa
+            for apartado in sorted(obsoletos.rglob("*")):
+                if apartado.is_file() and not apartado.is_symlink() and not (raiz / apartado.relative_to(obsoletos)).exists():
+                    _mover(apartado, raiz / apartado.relative_to(obsoletos))
 
 
 def _volver_git(punto, raiz):

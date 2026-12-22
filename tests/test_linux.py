@@ -121,9 +121,10 @@ class AccesosLinux(unittest.TestCase):
         self.assertIn("Exec=", texto)
 
     def test_ruta_con_espacios_queda_entre_comillas(self):
-        raiz = Path("/home/ana/mi carpeta/pandex")
+        raiz = Path("/home/ana/mi carpeta/$pandex 100%")
         with mock.patch.object(accesos, "RAIZ", raiz):
-            self.assertIn(f"'{raiz / 'main.py'}'", accesos._entrada_desktop(None))
+            texto = accesos._entrada_desktop(None)
+        self.assertIn('"/home/ana/mi carpeta/\\$pandex 100%%/main.py"', texto)
 
 
 class UnaSolaCopiaEnWindows(unittest.TestCase):

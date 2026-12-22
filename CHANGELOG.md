@@ -3,6 +3,44 @@
 Cada versión, en lenguaje simple. Pandex muestra la sección de la versión nueva
 cuando buscas actualizaciones desde el menú.
 
+## 2.9.1
+
+- **Privacidad y credenciales reforzadas.** Los tokens de `rclone` (OneDrive y Google Drive en Linux)
+  se escriben directo en `rclone.conf` (`0600`) sin viajar nunca en argumentos de proceso; las cookies
+  `.google.com` ya no se envían a `*.googleusercontent.com`; el cliente de Canvas exige HTTPS (salvo
+  `localhost`/`127.0.0.1`), sigue redirecciones manualmente sin filtrar cookies a hosts externos y
+  limita paginación y descargas (máx. 200 páginas / 2 GB). El respaldo en `credenciales.json` ahora
+  requiere confirmación explícita si no hay llavero seguro (`keyring`), y al desconectar Google Calendar
+  se intenta revocar el token en Google. `config.json`, `logs/pandex.log` (y rotados), historial y
+  respaldos quedan con permisos privados (`0600`/`0700`) en Linux; el registro oculta también claves en
+  diccionarios, `code=` y variantes URL-encoded.
+- **Botón «Copiar para un issue» (PRI-05).** En *Ver registro*, copia las líneas filtradas
+  anonimizando carpeta personal (`~`), usuario, host de Canvas y correos, además de corregir el
+  resaltado de la marca de tiempo en 12 horas.
+- **Seguridad del actualizador, plugins y archivos.** El actualizador en modo ZIP exige siempre una
+  versión publicada con SHA-256 (sin caer silenciosamente a `main` ante límites 403/429 de GitHub),
+  valida cada redirección (`pandex/red.py`) y extrae ZIPs rechazando enlaces simbólicos, bombas de
+  descompresión y rutas fuera de destino. Los plugins personales no pueden suplantar IDs oficiales ni
+  integrados, se omiten si fueron alterados respecto a su huella en `registro.json` y muestran aviso
+  de ejecución de código Python. Se blindaron Ghostscript (`-dSAFER -f`), el desinstalador de Windows
+  (PowerShell `-EncodedCommand` y `-LiteralPath`), el lanzador del navegador (`--` + HTTPS), el socket
+  IPC (`UserAccessOption`), los enlaces simbólicos en *Comprimir* y *Convertir a Markdown*, el plan de
+  desinstalación (lista blanca P3), `limpiar_nombre()` (reservados de Windows y caracteres de control),
+  límites de tamaño en personajes y Excel, y el escape HTML en etiquetas RichText.
+- **Estabilidad y compatibilidad.** Corrección de `NameError` faltantes (`limpiar_nombre` en
+  `sincronizar.py`, `Path` en `ui/onedrive.py`), operaciones de `rclone` e hilos de Google Calendar sin
+  bloquear ni destruir hilos vivos, validación estricta de cron en `despertador.py` y *Configuración*,
+  escape XDG/systemd con comillas dobles, `os.sep` en el explorador Markdown, `|| exit 1` en scripts
+  `.sh`, soporte de `sí`/`y`/`yes` en `instalar.bat` y guardas ante pantallas/imágenes vacías o doble
+  reinicio.
+- **Experiencia de usuario más clara.** *Google Calendar (Beta)* se siembra desactivado por defecto y
+  se activa al encenderlo o conectar la cuenta, con fechas en formato 12 h (`QDateTimeEdit`); *Codex
+  Pets* pasa a vivir solo en *Configuración → Apariencia* con búsqueda con espera de 350 ms; *Desinstalar*
+  añade casilla opcional para borrar plugins personales; el asistente de Canvas normaliza la URL,
+  permite reintentar en *Reordenar* y corrige rutas de menú, jerga interna y avisos duplicados.
+  Se eliminaron los fundidos artificiales lentos en menú contextual, cambio de pestañas y diálogos
+  para que respondan al instante sin trabarse en pantallas HiDPI/X11.
+
 ## 2.9.0
 
 - **Interfaz con estilo limpio.** Neutros limpios (blanco y grises; `#212121` en modo oscuro),

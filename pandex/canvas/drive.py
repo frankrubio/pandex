@@ -192,8 +192,18 @@ def _url_redireccion_permitida(url):
     return red.host(url)
 
 
-def _puede_recibir_cookies_drive(host_destino):
-    return host_destino in red.GOOGLE_DRIVE or host_destino.endswith(".googleusercontent.com")
+def _cookies_para_host(cookies, host_actual):
+    """Filtra cookies por dominio real: ``.google.com`` nunca viaja a ``*.googleusercontent.com``."""
+    if not cookies or not host_actual:
+        return {}
+    if isinstance(cookies, dict):
+        return dict(cookies) if host_actual in red.GOOGLE_DRIVE else {}
+    filtradas = {}
+    for cookie in cookies:
+        dominio = getattr(cookie, "domain", "")
+        if dominio and _navegador._del_sitio(dominio, host_actual):
+            filtradas[cookie.name] = cookie.value
+    return filtradas
 
 
 def _http_get(url, cookies=None, ua=None, timeout=(10, 180)):
@@ -205,7 +215,7 @@ def _http_get(url, cookies=None, ua=None, timeout=(10, 180)):
     actual = url
     for _ in range(_MAX_REDIRECCIONES):
         host_actual = red.host(actual)
-        frasco = (cookies or {}) if _puede_recibir_cookies_drive(host_actual) else {}
+        frasco = _cookies_para_host(cookies, host_actual)
         try:
             resp = requests.get(
                 actual,
@@ -275,9 +285,14 @@ def _es_html_denegado(resp, html):
 
 
 def _intentar_descarga(info, destino_tmp, cookies, ua, authuser, parar=None, titulo=""):
-    import requests
+    import requests.cookies
 
-    frasco = {c["name"]: c["value"] for c in (cookies or []) if isinstance(c, dict) and c.get("name")}
+    frasco = requests.cookies.RequestsCookieJar()
+    for c in cookies or []:
+        if isinstance(c, dict) and c.get("name") and c.get("value"):
+            dominio = c.get("domain") or ".google.com"
+            if _es_cookie_google(dominio):
+                frasco.set(c["name"], c["value"], domain=dominio, path=c.get("path", "/"))
     url = _url_descarga(info, authuser=authuser, titulo=titulo)
     with _http_get(url, cookies=frasco, ua=ua) as resp:
         if resp.status_code in (401, 403):

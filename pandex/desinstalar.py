@@ -54,13 +54,48 @@ def _perfiles_snap():
     return sorted((Path.home() / "snap").glob("*/common/pandex-perfil"))
 
 
+def _ruta_p3_permitida(ruta, raiz, datos):
+    """True solo si ``ruta`` vive dentro de una ubicación autorizada de P3 (sin seguir último symlink)."""
+    from . import accesos, despertador
+
+    candidato = Path(os.path.normpath(str(ruta)))
+    permitidos = [Path(raiz), Path(datos), accesos.carpeta_inicio()]
+    if WINDOWS:
+        for d in ("Desktop", "Escritorio"):
+            permitidos.append(Path.home() / d)
+            permitidos.append(Path.home() / "OneDrive" / d)
+    else:
+        permitidos.append(accesos._carpeta_menu())
+        permitidos.append(despertador._carpeta_systemd())
+        escritorio = accesos._carpeta_escritorio()
+        if escritorio is not None:
+            permitidos.append(escritorio)
+        snap = Path.home() / "snap"
+        if snap.is_dir():
+            permitidos.extend(snap.glob("*/common/pandex-perfil"))
+    for base in permitidos:
+        try:
+            base_norm = Path(os.path.normpath(str(base)))
+            if candidato == base_norm or candidato.is_relative_to(base_norm):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 def plan(raiz=RAIZ, conservar_config=True, con_venv=True, borrar_personales=False, datos=None):
     """La lista de pasos, con las rutas que existen de verdad (nada se borra todavía)."""
     from . import despertador, onedrive
 
     if datos is None:
         datos = DATOS
-    anotadas = [Path(d["ruta"]) for d in inventario.todo()]
+    anotadas = []
+    for d in inventario.todo():
+        cruda = Path(d["ruta"])
+        if _ruta_p3_permitida(cruda, raiz, datos):
+            anotadas.append(cruda)
+        else:
+            log.warning("desinstalar ignoró ruta fuera de P3 en inventario: %s", cruda)
     pasos = []
 
     if WINDOWS:  # la tarea programada no es un archivo: se quita siempre (si no existe, no pasa nada)
@@ -102,6 +137,18 @@ def plan(raiz=RAIZ, conservar_config=True, con_venv=True, borrar_personales=Fals
                 borrables.append(datos)
     pasos.append(Paso("Datos de Pandex: sesión del navegador, historial de Canvas, respaldos",
                       borrables))
+    if not conservar_config or borrar_personales:
+        estado_cal = datos / "plugins_personales" / "calendar_google" / "estado.json"
+        if (datos / "credenciales.json").exists() or estado_cal.exists():
+            def _limpiar_credenciales():
+                from . import credenciales
+
+                for clave in ("google.calendar.refresh", "google.calendar.secret"):
+                    try:
+                        credenciales.borrar(clave)
+                    except Exception:
+                        pass
+            pasos.append(Paso("Credenciales guardadas en el llavero del sistema", [], _limpiar_credenciales))
     if not conservar_config:
         pasos.append(Paso("Tu configuración (config.json)", [p for p in [Path(raiz) / CONFIG_FILE.name] if p.exists()]))
     if con_venv:

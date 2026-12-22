@@ -54,16 +54,34 @@ def hojas_xlsx(datos):
         libro.close()
 
 
+MAX_EXCEL_BYTES = 50 * 1024 * 1024
+MAX_EXCEL_DESCOMPRIMIDO = 150 * 1024 * 1024
+
+
 def _reparar_show_zeroes(datos):
     import re
+    import stat
     import zipfile
 
+    if len(datos) > MAX_EXCEL_BYTES:
+        raise ValueError("El archivo de Excel supera el tamaño máximo permitido (50 MB).")
     etiqueta = re.compile(rb"<sheetView(?=[\s/>])[^>]*>")
     salida = io.BytesIO()
+    total = 0
     with zipfile.ZipFile(io.BytesIO(datos)) as origen, zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED) as destino:
         for item in origen.infolist():
-            contenido = origen.read(item.filename)
-            if item.filename.startswith("xl/worksheets/") and b"showZeroes" in contenido:
+            nombre = item.filename.replace("\\", "/")
+            if stat.S_ISLNK(item.external_attr >> 16) or nombre.startswith("/") or ".." in nombre.split("/"):
+                raise ValueError("El archivo de Excel contiene rutas no válidas.")
+            trozos = []
+            with origen.open(item) as src:
+                while bloque := src.read(64 * 1024):
+                    total += len(bloque)
+                    if total > MAX_EXCEL_DESCOMPRIMIDO:
+                        raise ValueError("El archivo de Excel descomprimido supera el límite permitido.")
+                    trozos.append(bloque)
+            contenido = b"".join(trozos)
+            if nombre.startswith("xl/worksheets/") and b"showZeroes" in contenido:
                 contenido = etiqueta.sub(lambda m: m.group(0).replace(b"showZeroes", b"showZeros"), contenido)
             destino.writestr(item, contenido)
     return salida.getvalue()
@@ -114,6 +132,9 @@ def convertidor():
 
         def convert(self, file_stream, stream_info, **kwargs):
             extension = (stream_info.extension or "").lower()
-            return DocumentConverterResult(markdown=a_markdown(file_stream.read(), extension))
+            datos = file_stream.read(MAX_EXCEL_BYTES + 1)
+            if len(datos) > MAX_EXCEL_BYTES:
+                raise ValueError("El archivo de Excel supera el tamaño máximo permitido (50 MB).")
+            return DocumentConverterResult(markdown=a_markdown(datos, extension))
 
     return ExcelSinPandas()

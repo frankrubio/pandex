@@ -36,6 +36,15 @@ ENLACE = re.compile(r"https?://127\.0\.0\.1:\d+/auth\S*")
 INSTALAR = "sudo apt install rclone fuse3"
 SERVICIOS = {"onedrive": "OneDrive", "drive": "Google Drive"}
 _SCOPE_DRIVE_B64 = "eyJzY29wZSI6ImRyaXZlIn0"  # {"scope":"drive"}
+_REMOTO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_MAX_LOG_RCLONE = 5 * 1024 * 1024
+
+
+def _validar_remoto(remoto):
+    texto = str(remoto or "")
+    if not _REMOTO_RE.fullmatch(texto) or ".." in texto:
+        raise ErrorOneDrive("Nombre de cuenta de rclone no válido.")
+    return texto
 
 
 @dataclass
@@ -271,11 +280,17 @@ def cuentas():
 
 
 def _guardar(lista):
-    CUENTAS.parent.mkdir(parents=True, exist_ok=True)
+    carpeta_privada(CUENTAS.parent)
     temporal = CUENTAS.with_suffix(".tmp")
-    temporal.write_text(json.dumps([asdict(c) for c in lista], ensure_ascii=False, indent=2),
-                        encoding="utf-8")
+    fd = os.open(temporal, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump([asdict(c) for c in lista], fh, ensure_ascii=False, indent=2)
+    except BaseException:
+        temporal.unlink(missing_ok=True)
+        raise
     temporal.replace(CUENTAS)
+    privado(CUENTAS)
 
 
 def _slug(nombre):
@@ -391,12 +406,37 @@ def cambiar_carpeta(cuenta, nueva_carpeta):
 
 
 def _tipo(remoto):
+    if not _REMOTO_RE.fullmatch(str(remoto or "")) or ".." in str(remoto or ""):
+        return "personal"
     conf = configparser.ConfigParser(interpolation=None)
     try:
         conf.read(CONF, encoding="utf-8")
         return conf.get(remoto, "drive_type", fallback="personal")
     except configparser.Error:
         return "personal"
+
+
+def _escribir_conf_remoto(remoto, campos):
+    """Escribe ``[remoto]`` directo en ``CONF`` con permisos 0600 (sin pasar tokens por argv)."""
+    _validar_remoto(remoto)
+    carpeta_privada(CONF.parent)
+    conf = configparser.ConfigParser(interpolation=None)
+    try:
+        if CONF.is_file():
+            conf.read(CONF, encoding="utf-8")
+    except (configparser.Error, OSError):
+        pass
+    conf[remoto] = {str(k): str(v) for k, v in campos.items()}
+    temporal = CONF.with_name(CONF.name + ".tmp")
+    fd = os.open(temporal, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            conf.write(fh)
+    except BaseException:
+        temporal.unlink(missing_ok=True)
+        raise
+    os.replace(temporal, CONF)
+    privado(CONF)
 
 
 # ---------- conectar ----------
@@ -531,9 +571,21 @@ class Conexion:
         return ["config", "create", remoto, "onedrive"]
 
     def _configurar_remoto_con_token(self, remoto, token_json):
-        """Completa ``config create`` en JSON no interactivo usando el token ya autorizado."""
-        base = self._args_crear_base(remoto)
-        r = self._correr_paso([*base, "config_is_local=false", "--non-interactive"])
+        """Escribe el token directo en ``CONF`` (0600) y completa el alta sin exponer secretos en argv."""
+        _validar_remoto(remoto)
+        if self.servicio == "drive":
+            _escribir_conf_remoto(remoto, {"type": "drive", "scope": "drive", "token": token_json})
+            conf = configparser.ConfigParser(interpolation=None)
+            conf.read(CONF, encoding="utf-8")
+            ok = conf.has_section(remoto) and bool(conf.get(remoto, "token", fallback="").strip())
+            if not ok:
+                _borrar_remoto(remoto)
+                raise ErrorOneDrive(f"{self.etiqueta} no devolvió tu unidad. Vuelve a intentarlo.")
+            return
+
+        _escribir_conf_remoto(remoto, {"type": "onedrive", "token": token_json})
+        base = ["config", "update", remoto, "config_refresh_token=false"]
+        r = self._correr_paso([*base, "--non-interactive"])
         datos = None
         for _ in range(_MAX_PASOS_RCLONE):
             if self.cancelada:
@@ -541,18 +593,21 @@ class Conexion:
                 raise ErrorOneDrive(f"Cancelaste la conexión con {self.etiqueta}.")
             if r.returncode != 0 and not (r.stdout or "").strip():
                 _borrar_remoto(remoto)
-                log.error("rclone config create falló (%s): %s", r.returncode, (r.stderr or "").strip())
+                log.error("rclone config update falló (%s): %s", r.returncode, (r.stderr or "").strip())
                 raise ErrorOneDrive(_mensaje_error_rclone(r.stderr))
             datos = _parsear_json_rclone(r.stdout or "")
             if datos.get("Error"):
                 _borrar_remoto(remoto)
-                log.error("rclone config create devolvió error: %s", datos["Error"])
+                log.error("rclone config update devolvió error: %s", datos["Error"])
                 raise ErrorOneDrive(_mensaje_error_rclone(datos["Error"]))
             estado = datos.get("State") or ""
             if not estado:
                 break
             opcion = datos.get("Option") or {}
-            valor = token_json if opcion.get("Name") == "config_token" else _valor_opcion(opcion)
+            if opcion.get("Name") == "config_token":
+                _borrar_remoto(remoto)
+                raise ErrorOneDrive("rclone volvió a pedir el permiso de acceso. Vuelve a intentarlo.")
+            valor = _valor_opcion(opcion)
             r = self._correr_paso([
                 *base, "--non-interactive", "--continue", "--state", estado, "--result", valor,
             ])
@@ -562,10 +617,7 @@ class Conexion:
 
         conf = configparser.ConfigParser(interpolation=None)
         conf.read(CONF, encoding="utf-8")
-        if self.servicio == "drive":
-            ok = conf.has_section(remoto) and bool(conf.get(remoto, "token", fallback="").strip())
-        else:
-            ok = conf.has_section(remoto) and bool(conf.get(remoto, "drive_id", fallback="").strip())
+        ok = conf.has_section(remoto) and bool(conf.get(remoto, "drive_id", fallback="").strip())
         if not ok:
             _borrar_remoto(remoto)
             raise ErrorOneDrive(f"{self.etiqueta} no devolvió tu unidad. Vuelve a intentarlo.")
@@ -637,9 +689,26 @@ class Conexion:
 
 
 def _borrar_remoto(remoto):
+    texto = str(remoto or "")
+    if not _REMOTO_RE.fullmatch(texto) or ".." in texto:
+        return
     try:
-        subprocess.run(_rclone("config", "delete", remoto), capture_output=True, timeout=20, check=False)
+        subprocess.run(_rclone("config", "delete", texto), capture_output=True, timeout=20, check=False)
     except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        if CONF.is_file():
+            conf = configparser.ConfigParser(interpolation=None)
+            conf.read(CONF, encoding="utf-8")
+            if conf.has_section(texto):
+                conf.remove_section(texto)
+                temporal = CONF.with_name(CONF.name + ".tmp")
+                fd = os.open(temporal, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    conf.write(fh)
+                os.replace(temporal, CONF)
+                privado(CONF)
+    except (configparser.Error, OSError):
         pass
 
 
@@ -666,6 +735,7 @@ def montar(cuenta):
     """Monta la cuenta en su carpeta en Linux. Si ya está montada, no hace nada."""
     if WINDOWS or montada(cuenta):
         return
+    remoto = _validar_remoto(cuenta.remoto)
     if not disponible():
         raise ErrorOneDrive(f"Falta rclone. Instálalo con: {INSTALAR}")
     etiqueta = SERVICIOS.get(cuenta.servicio, "OneDrive")
@@ -674,9 +744,19 @@ def montar(cuenta):
     if any(carpeta.iterdir()):
         raise ErrorOneDrive(f"La carpeta «{carpeta}» no está vacía, así que no monto ahí tu {etiqueta}. "
                             "Mueve lo que tiene a otro lado e inténtalo de nuevo.")
-    registro = DATOS / f"rclone-{cuenta.remoto}.log"
+    carpeta_privada(DATOS)
+    registro = DATOS / f"rclone-{remoto}.log"
+    try:
+        if registro.exists() and registro.stat().st_size > _MAX_LOG_RCLONE:
+            registro.write_text("", encoding="utf-8")
+        elif not registro.exists():
+            fd = os.open(registro, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            os.close(fd)
+        privado(registro)
+    except OSError:
+        pass
     comando = _rclone_para(
-        cuenta, "mount", f"{cuenta.remoto}:", str(carpeta),
+        cuenta, "mount", f"{remoto}:", str(carpeta),
         "--vfs-cache-mode", "full",  # se puede abrir, editar y mover como en un disco
         "--daemon", "--log-file", str(registro), "--log-level", "NOTICE",
     )

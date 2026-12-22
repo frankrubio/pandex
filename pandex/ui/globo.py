@@ -98,7 +98,7 @@ class Globo(QWidget):
         if not self.isVisible() or self.windowOpacity() < 0.99:
             self.setWindowOpacity(0.0)
             self.show()
-            self._animar(1.0, 150, QEasingCurve.Type.OutCubic)
+            self._animar(1.0, 90, QEasingCurve.Type.OutCubic)
         self.update()
         self._timer.start(max(1200, int(segundos * 1000)))
 
@@ -126,7 +126,7 @@ class Globo(QWidget):
         self._rect_texto = QRectF(0, 0, ancho_texto + 1, rect.height())
 
     def _desvanecer(self):
-        self._animar(0.0, 250, QEasingCurve.Type.InCubic)
+        self._animar(0.0, 140, QEasingCurve.Type.InCubic)
 
     def _al_terminar_fade(self):
         if self.windowOpacity() <= 0.01:

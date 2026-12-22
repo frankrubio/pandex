@@ -5,6 +5,8 @@ y cuando quieras desde Configuración → Comportamiento → Liberar espacio…
 Lo de Pandex ya se limpió antes de abrirla; aquí solo se pregunta por lo de fuera.
 """
 
+import html
+
 from PyQt6.QtCore import QFile
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -112,9 +114,9 @@ class DialogoLiberar(QDialog):
         lineas = []
         if fallidos:
             lineas.append("No pude quitar (quizás está en uso, o no se pudo mandar a la papelera; ciérralo y vuelve a intentar, o bórralo a mano):")
-            lineas += [f"• {ruta}" for ruta in fallidos]
+            lineas += [f"• {html.escape(str(ruta), quote=True)}" for ruta in fallidos]
         if error:
-            lineas.append(error)
+            lineas.append(html.escape(str(error), quote=True))
         if lineas:
             self.resultado.setText("<br>".join(lineas))
             self.resultado.show()

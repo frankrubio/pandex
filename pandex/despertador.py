@@ -88,6 +88,14 @@ def a_oncalendar(cron):
     return f"{semana + ' ' if semana else ''}*-{dos(mes)}-{dos(dia)} {dos(hora)}:{dos(minuto)}:00"
 
 
+def _citar_systemd(arg):
+    """Escapa un argumento para ``ExecStart=`` de systemd (comillas dobles)."""
+    texto = str(arg)
+    for origen, destino in (("\\", "\\\\"), ('"', '\\"'), ("$", "\\$"), ("`", "\\`"), ("%", "%%")):
+        texto = texto.replace(origen, destino)
+    return f'"{texto}"'
+
+
 def _servicio():
     return "\n".join([
         "[Unit]",
@@ -96,7 +104,7 @@ def _servicio():
         "[Service]",
         "Type=oneshot",
         f"WorkingDirectory={RAIZ}",
-        f"ExecStart={shlex.quote(sys.executable)} {shlex.quote(str(RAIZ / 'main.py'))} --pendientes",
+        f"ExecStart={_citar_systemd(sys.executable)} {_citar_systemd(str(RAIZ / 'main.py'))} --pendientes",
         "TimeoutStartSec=infinity",
         "",
     ])
@@ -165,8 +173,12 @@ def _quitar_linux():
         _systemctl("disable", "--now", f"{NOMBRE}.timer")
     except (ErrorDespertador, OSError, subprocess.SubprocessError):
         pass
+    from . import inventario
+
     for extension in ("timer", "service"):
-        (carpeta / f"{NOMBRE}.{extension}").unlink(missing_ok=True)
+        ruta = carpeta / f"{NOMBRE}.{extension}"
+        ruta.unlink(missing_ok=True)
+        inventario.quitar(ruta)
     try:
         _systemctl("daemon-reload")
     except (ErrorDespertador, OSError, subprocess.SubprocessError):
@@ -189,15 +201,28 @@ def disparadores_windows(horarios):
         if not m:
             log.info("horario '%s': en Windows se revisa al iniciar sesión", cron)
             continue
-        hora = f"{int(m[2]):02d}:{int(m[1]):02d}"
+        minuto, hora_num = int(m[1]), int(m[2])
+        if not (0 <= minuto <= 59 and 0 <= hora_num <= 23):
+            raise ValueError(f"Horario cron fuera de rango: {cron}")
+        hora = f"{hora_num:02d}:{minuto:02d}"
         if m[3] == "*":
             salida.append(f"New-ScheduledTaskTrigger -Daily -At '{hora}'")
             continue
         dias = set()
         for parte in m[3].split(","):
-            a, _, b = parte.partition("-")
-            dias.update(range(int(a), int(b or a) + 1))
+            if not parte:
+                raise ValueError(f"Días cron inválidos: {cron}")
+            a_txt, _, b_txt = parte.partition("-")
+            if not a_txt.isdigit() or (b_txt and not b_txt.isdigit()):
+                raise ValueError(f"Días cron inválidos: {cron}")
+            a = int(a_txt)
+            b = int(b_txt) if b_txt else a
+            if not (0 <= a <= 7 and 0 <= b <= 7 and a <= b):
+                raise ValueError(f"Rango de días cron inválido: {cron}")
+            dias.update(range(a, b + 1))
         nombres = ",".join(sorted({DIAS_WIN[d] for d in dias if 0 <= d <= 7}))
+        if not nombres:
+            raise ValueError(f"Horario cron sin días válidos: {cron}")
         salida.append(f"New-ScheduledTaskTrigger -Weekly -DaysOfWeek {nombres} -At '{hora}'")
     return salida
 

@@ -3,7 +3,7 @@
 # Usa tu navegador para Canvas: Firefox, Chrome o Edge (no descarga otro).
 # Uso:  ./instalar.sh      (si no abre:  bash instalar.sh)
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 # pip no guarda copias de los paquetes fuera de Pandex (~/.cache/pip)
 export PIP_NO_CACHE_DIR=1
 
@@ -89,7 +89,7 @@ if ! ldconfig -p 2>/dev/null | grep -q libxcb-cursor; then
 fi
 if ! command -v rclone >/dev/null 2>&1; then
     echo
-    echo " Opcional: para usar tu OneDrive (Configuración → OneDrive): sudo apt install rclone fuse3"
+    echo " Opcional: para usar tu OneDrive o Drive (Configuración → OneDrive y Drive): sudo apt install rclone fuse3"
 fi
 if .venv/bin/python -c "import markitdown" >/dev/null 2>&1 && ! command -v tesseract >/dev/null 2>&1; then
     echo

@@ -118,7 +118,7 @@ class Conectar(ConDatosTemporales):
             idx = len([c for c in llamadas if "delete" not in c]) - 1
             resp = respuestas[min(idx, len(respuestas) - 1)]
             if escribir_conf and resp.get("State") == "" and not resp.get("Error"):
-                remoto = comando[comando.index("create") + 1]
+                remoto = comando[comando.index("update") + 1] if "update" in comando else comando[comando.index("create") + 1]
                 lineas = [f"[{remoto}]", "type = onedrive", f"drive_type = {tipo}"]
                 if drive_id:
                     lineas.append(f"drive_id = {drive_id}")
@@ -140,7 +140,6 @@ class Conectar(ConDatosTemporales):
             "<---End paste\n",
         ]
         pasos = [
-            {"State": "*oauth-authorize,choose_type,,", "Option": {"Name": "config_token", "Type": "string"}, "Error": ""},
             {"State": "choose_type_done", "Option": {"Name": "config_type", "DefaultStr": "onedrive", "Type": "string"}, "Error": ""},
             {
                 "State": "driveid_final",
@@ -165,12 +164,56 @@ class Conectar(ConDatosTemporales):
             cuenta = od.Conexion("Personal").ejecutar(enlaces.append, estados.append)
         self.assertEqual(enlaces, ["http://127.0.0.1:53682/auth?state=abc"])
         self.assertTrue(any("Configurando" in s for s in estados))
-        self.assertIn("create", llamadas[0])
+        self.assertIn("update", llamadas[0])
         self.assertIn("--result", llamadas[-1])
         self.assertIn("DRV123", [c[c.index("--result") + 1] for c in llamadas if "--result" in c])
+        for cmd in llamadas:
+            texto = " ".join(cmd)
+            self.assertNotIn("TOK_SECRET_123", texto)
+            self.assertNotIn("REF_SECRET_456", texto)
+            self.assertNotIn(token_json, texto)
         self.assertEqual((cuenta.tipo, Path(cuenta.carpeta)), ("personal", self.casa / "OneDrive"))
         self.assertEqual([c.remoto for c in od.cuentas()], ["pandex-personal"])
         montar.assert_called_once()
+
+    def test_token_nunca_viaja_en_argv_de_rclone(self):
+        token_json = '{"access_token":"TOK_ULTRA_SECRET","refresh_token":"REF_ULTRA_SECRET"}'
+        lineas = ["Paste --->\n", f"{token_json}\n", "<---End paste\n"]
+        pasos = [
+            {"State": "choose_type_done", "Option": {"Name": "config_type", "DefaultStr": "onedrive", "Type": "string"}, "Error": ""},
+            {"State": "", "Option": None, "Error": ""},
+        ]
+        fake_run, llamadas = self._run_pasos(pasos, tipo="personal", drive_id="DRV999")
+        comandos_popen = []
+        base_auth = self._authorize_falso(0, lineas)
+
+        class PopenSpy(base_auth):
+            def __init__(self, comando, **kw):
+                comandos_popen.append(list(comando))
+                super().__init__(comando, **kw)
+
+        with mock.patch.object(od, "disponible", return_value=True), \
+                mock.patch.object(od.subprocess, "Popen", PopenSpy), \
+                mock.patch.object(od.subprocess, "run", side_effect=fake_run), \
+                mock.patch.object(od, "montar"), \
+                mock.patch.object(od.Path, "home", return_value=self.casa):
+            od.Conexion("Uni").ejecutar()
+        for cmd in [*llamadas, *comandos_popen]:
+            texto = " ".join(cmd)
+            self.assertNotIn("TOK_ULTRA_SECRET", texto)
+            self.assertNotIn("REF_ULTRA_SECRET", texto)
+            self.assertNotIn(token_json, texto)
+
+    def test_remoto_invalido_rechazado(self):
+        for malo in ("-flag", "../escape", "con espacio", "a/b"):
+            cuenta = od.Cuenta(remoto=malo, nombre="Malo", tipo="personal", carpeta=str(self.casa / "Malo"))
+            with mock.patch.object(od, "disponible", return_value=True), \
+                    mock.patch.object(od, "montada", return_value=False), \
+                    self.assertRaises(od.ErrorOneDrive):
+                od.montar(cuenta)
+            with mock.patch.object(od.subprocess, "run") as run_mock:
+                od._borrar_remoto(malo)
+                run_mock.assert_not_called()
 
     def test_si_falla_no_deja_nada_a_medias(self):
         with mock.patch.object(od, "disponible", return_value=True), \
@@ -184,7 +227,7 @@ class Conectar(ConDatosTemporales):
         token_json = '{"access_token":"TOK_SECRET_123","refresh_token":"REF_SECRET_456"}'
         lineas = ["Paste --->\n", f"{token_json}\n", "<---End paste\n"]
         pasos = [
-            {"State": "*oauth-authorize,choose_type,,", "Option": {"Name": "config_token", "Type": "string"}, "Error": ""},
+            {"State": "choose_type_done", "Option": {"Name": "config_type", "DefaultStr": "onedrive", "Type": "string"}, "Error": ""},
             {"State": "choose_type", "Option": None, "Error": "Failed to query available drives: HTTP error 401"},
         ]
         fake_run, llamadas = self._run_pasos(pasos, escribir_conf=False)
@@ -270,6 +313,9 @@ class Conectar(ConDatosTemporales):
             cuenta = od.Conexion("Drive UTEC", servicio="drive").ejecutar()
         self.assertIn("authorize", comandos_popen[0])
         self.assertIn("drive", comandos_popen[0])
+        self.assertEqual(llamadas, [], "Drive no debe pasar el token por subprocesos")
+        conf_texto = (self.tmp / "rclone.conf").read_text(encoding="utf-8")
+        self.assertIn("GDRIVE_TOK", conf_texto)
         self.assertEqual(cuenta.servicio, "drive")
         self.assertEqual(cuenta.tipo, "google_drive")
         self.assertEqual(Path(cuenta.carpeta), self.casa / "Google Drive")

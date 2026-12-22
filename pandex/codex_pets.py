@@ -519,7 +519,10 @@ def descargar_miniatura(pet, carpeta_cache=None):
         datos, _tipo = _leer_respuesta(url, timeout=10, limite=8 * 1024 * 1024)
         if not datos:
             return None
-        temporal = archivo.with_name(f".{archivo.name}.tmp")
+        import os
+        import threading
+
+        temporal = archivo.with_name(f".{archivo.name}.{os.getpid()}.{threading.get_ident()}.tmp")
         temporal.write_bytes(datos)
         temporal.replace(archivo)
         rutas.privado(archivo)

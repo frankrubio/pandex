@@ -417,14 +417,13 @@ class DialogoCodexPetsUI(unittest.TestCase):
                 falsa_app.mascota.set_estado.assert_called_once_with("feliz", 2.5)
                 falsa_app.mascota.decir.assert_called_once()
 
-                # La acción del menú vive bajo PANDEX (sin desplazar TAREAS)
+                # Ya no está en el menú principal (decisión UX: vive en Configuración → Apariencia)
                 falsa_app._nueva = None
                 falsa_app.ejecutor.ocupado = False
                 falsa_app.tareas = []
                 menu = mod_app.PandexApp._construir_menu(falsa_app, None)
                 textos = [a.text() for a in menu.actions() if a.text()]
-                self.assertIn("Descargar personajes (Codex Pets)…", textos)
-                self.assertGreater(textos.index("Descargar personajes (Codex Pets)…"), textos.index("PANDEX"))
+                self.assertNotIn("Descargar personajes (Codex Pets)…", textos)
             finally:
                 personajes.recargar()
 

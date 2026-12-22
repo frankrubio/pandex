@@ -121,7 +121,7 @@ def guardar_atajo(base, cookies, user_agent):
     from urllib.parse import urlsplit
 
     host = urlsplit(base).hostname
-    propias = [{"name": c["name"], "value": c["value"], "domain": c.get("domain"), "path": c.get("path", "/")}
+    propias = [{"name": c["name"], "value": c["value"], "domain": c.get("domain") or host, "path": c.get("path", "/")}
                for c in cookies if _navegador._del_sitio(c.get("domain"), host)]
     try:
         ATAJO.parent.mkdir(parents=True, exist_ok=True)
@@ -195,13 +195,21 @@ def intentar_atajo(base):
     if guardado != base.rstrip("/") or not cookies:
         olvidar_atajo()
         return None
+    from .. import red
     from ..log import ocultar
 
     ocultar(*(c.get("value") for c in cookies if isinstance(c, dict)))  # PRI-03
+    host_canvas = red.host(guardado)
+    solo_https = host_canvas not in ("127.0.0.1", "localhost")
+    try:
+        url_check = red.exigir(f"{guardado}/api/v1/users/self", {host_canvas}, solo_https=solo_https)
+    except red.ErrorRed:
+        olvidar_atajo()
+        return None
     import requests
 
     try:
-        r = requests.get(f"{guardado}/api/v1/users/self", cookies={c["name"]: c["value"] for c in cookies},
+        r = requests.get(url_check, cookies={c["name"]: c["value"] for c in cookies},
                          headers={"User-Agent": ua}, timeout=8, allow_redirects=False)
     except requests.RequestException as exc:
         log.info("no pude probar la sesión guardada: %s", exc.__class__.__name__)

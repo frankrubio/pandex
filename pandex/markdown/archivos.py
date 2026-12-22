@@ -168,7 +168,7 @@ def recorrer(carpeta, recursivo):
         try:
             with os.scandir(actual) as it:
                 for e in it:
-                    if _oculto(e):
+                    if _oculto(e) or e.is_symlink():
                         continue
                     if _es_carpeta(e):
                         if recursivo and e.name.casefold() not in CARPETAS_OMITIDAS:
@@ -210,8 +210,15 @@ def generado_por_pandex(md):
 
 def escribir_atomico(destino, contenido):
     """Escribe fuera de OneDrive y mueve al final: nunca queda un .md a medias sincronizando."""
-    TEMPORAL.mkdir(parents=True, exist_ok=True)
-    tmp = TEMPORAL / f"{os.getpid()}_{abs(hash(str(destino)))}.md"
+    import threading
+
+    from ..rutas import carpeta_privada
+
+    destino = Path(destino)
+    if destino.is_symlink():
+        raise OSError(f"No sobrescribo el enlace simbólico: {destino}")
+    carpeta_privada(TEMPORAL)
+    tmp = TEMPORAL / f"{os.getpid()}_{threading.get_ident()}_{abs(hash(str(destino)))}.md"
     tmp.write_text(contenido, encoding="utf-8")
     try:
         os.replace(tmp, destino)

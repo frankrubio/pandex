@@ -15,6 +15,7 @@ Se abre solo la primera vez que arrancas Pandex, o desde el menú
 Nada se escribe en disco ni en config.json hasta pulsar «Terminar».
 """
 
+import html
 import json
 import os
 from collections import Counter
@@ -301,13 +302,31 @@ class PaginaBienvenida(QWizardPage):
                                     + (f" {saltados} ya no estaban donde los dejé." if saltados else ""))
 
     def validatePage(self):
-        url = self.url.text().strip().rstrip("/")
-        if url and not url.startswith(("http://", "https://")):
-            url = "https://" + url
-        if "." not in url:
-            QMessageBox.warning(self, "Dirección", "Escribe la dirección de tu Canvas, por ejemplo "
+        from urllib.parse import urlsplit
+
+        cruda = self.url.text().strip()
+        if cruda and not cruda.startswith(("http://", "https://")):
+            cruda = "https://" + cruda
+        try:
+            partes = urlsplit(cruda)
+        except ValueError:
+            partes = None
+        host = (partes.hostname or "").lower() if partes else ""
+        es_local = host in ("127.0.0.1", "localhost")
+        if (
+            not partes
+            or not host
+            or ("." not in host and not es_local)
+            or partes.scheme not in ("https", "http")
+            or (partes.scheme == "http" and not es_local)
+        ):
+            QMessageBox.warning(self, "Dirección", "Escribe una dirección HTTPS válida de tu Canvas, por ejemplo "
                                 "https://tu-universidad.instructure.com")
             return False
+        puerto = f":{partes.port}" if partes.port else ""
+        url = f"{partes.scheme}://{host}{puerto}"
+        if url != cruda.rstrip("/"):
+            self.url.setText(url)
         if url != self.estado.url:
             self.estado.canvas = None  # otra institución: hay que volver a conectar
         self.estado.url = url
@@ -366,7 +385,7 @@ class PaginaConectar(QWizardPage):
     def _fallo(self, mensaje):
         self.barra.hide()
         self.reintentar.show()
-        self.mensaje.setText(f"<span style='color:{tema.hex_('error')}'>{mensaje}</span>")
+        self.mensaje.setText(f"<span style='color:{tema.hex_('error')}'>{html.escape(str(mensaje), quote=True)}</span>")
 
 
 class PaginaCursos(QWizardPage):
@@ -423,7 +442,9 @@ class PaginaCursos(QWizardPage):
             item = self.tabla.item(fila, 0)
             g.elegido = item.checkState() == Qt.CheckState.Checked
             g.carpeta = nombre_de_curso(item.text().strip() or g.nombre)
-            if g.elegido and g.carpeta.casefold() in usados:
+            if not g.elegido:
+                continue
+            if g.carpeta.casefold() in usados:
                 QMessageBox.warning(self, "Carpetas", f"Dos cursos usan la carpeta «{g.carpeta}».")
                 return False
             usados.add(g.carpeta.casefold())
@@ -464,7 +485,7 @@ class PaginaCarpeta(QWizardPage):
         caja.addWidget(_texto("<small>Consejo: si tu universidad te da OneDrive, ponla ahí y "
                               "tendrás tus cursos respaldados y en el celular."
                               + ("" if os.name == "nt" else " En Linux, primero conéctalo en "
-                                 "Configuración → OneDrive.") + "</small>"))
+                                 "Configuración → OneDrive y Drive.") + "</small>"))
         caja.addStretch()
         # cada opción habilita solo sus propios campos
         for w in (self.padre, elegir_padre, self.nombre):
@@ -592,21 +613,31 @@ class PaginaReordenar(QWizardPage):
         self.lista.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.confirmar = QCheckBox()
         caja = QVBoxLayout(self)
+        self.reintentar = QPushButton("Reintentar")
+        self.reintentar.clicked.connect(self.initializePage)
+        self.reintentar.hide()
         caja.addWidget(self.mensaje)
         caja.addWidget(self.barra)
+        caja.addWidget(self.reintentar, 0, Qt.AlignmentFlag.AlignLeft)
         caja.addWidget(self.lista, 1)
         caja.addWidget(self.confirmar)
+
+    def _al_fallar(self, mensaje):
+        self.barra.hide()
+        self.reintentar.show()
+        self.mensaje.setText(f"<span style='color:{tema.hex_('error')}'>{html.escape(str(mensaje), quote=True)}</span>")
 
     def initializePage(self):
         if self.estado.plan is not None:
             return
+        self.reintentar.hide()
         self.barra.show()
         self.lista.clear()
         self.confirmar.hide()
         self._trabajo = _Trabajo(self._planificar)
         self._trabajo.aviso.connect(self.mensaje.setText)
         self._trabajo.listo.connect(self._listo)
-        self._trabajo.fallo.connect(lambda m: self.mensaje.setText(f"<span style='color:{tema.hex_('error')}'>{m}</span>"))
+        self._trabajo.fallo.connect(self._al_fallar)
         self._trabajo.start()
 
     def _planificar(self, avisar):
@@ -675,7 +706,7 @@ class PaginaDescarga(QWizardPage):
         self.repetidos = QComboBox()
         self.repetidos.addItem("Descargar solo una vez", False)
         self.repetidos.addItem("Descargar siempre (en cada semana)", True)
-        self.repetidos.setToolTip("Si un docente publica el mismo archivo todas las semanas (p. ej. la guía de AP),\n"
+        self.repetidos.setToolTip("Si un docente publica el mismo archivo todas las semanas (p. ej. una guía o formulario semanal),\n"
                                   "elige si guardarlo solo en la primera semana o en cada semana.")
         self.programar = QCheckBox("Revisar Canvas automáticamente todos los días a las")
         self.hora = QTimeEdit(QTime(19, 0))
@@ -734,14 +765,14 @@ class PaginaListo(QWizardPage):
 
     def initializePage(self):
         e = self.estado
-        cursos = "".join(f"<li>{g.carpeta}" + (" (teoría + lab)" if g.pareja else "") + "</li>"
+        cursos = "".join(f"<li>{html.escape(str(g.carpeta), quote=True)}" + (" (teoría + lab)" if g.pareja else "") + "</li>"
                          for g in e.elegidos)
         descarga = {"todo": "todo lo publicado hasta hoy",
                     "desde": f"desde la semana {e.desde} en adelante",
                     "nada": "nada por ahora; solo lo nuevo"}[e.inicial]
-        lineas = [f"<b>Carpeta:</b> {e.raiz}", f"<b>Cursos:</b><ul>{cursos}</ul>"]
+        lineas = [f"<b>Carpeta:</b> {html.escape(str(e.raiz), quote=True)}", f"<b>Cursos:</b><ul>{cursos}</ul>"]
         if e.modo == "existente":
-            lineas.append(f"<b>Estilo de tus carpetas:</b> {e.convenciones.describir()}")
+            lineas.append(f"<b>Estilo de tus carpetas:</b> {html.escape(str(e.convenciones.describir()), quote=True)}")
         if e.mover and e.plan:
             lineas.append(f"<b>Reordenar:</b> se mueven {len(e.plan.movimientos)} archivo(s) "
                           "(se puede deshacer)")
@@ -795,9 +826,16 @@ class AsistenteCanvas(QWizard):
     def _aplicar(self):
         e = self.estado
         if self.params.get("cursos"):
+            import os
+
+            from ..rutas import carpeta_privada, privado
+
+            carpeta_privada(DATOS)
             copia = DATOS / f"config-canvas-anterior-{datetime.now():%Y%m%d-%H%M%S}.json"
-            copia.parent.mkdir(parents=True, exist_ok=True)
-            copia.write_text(json.dumps(self.params, ensure_ascii=False, indent=2), encoding="utf-8")
+            fd = os.open(copia, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(self.params, fh, ensure_ascii=False, indent=2)
+            privado(copia)
             log.info("configuración anterior guardada en %s", copia)
             from ..limpieza import COPIAS_DE_CONFIG_QUE_QUEDAN, limitar
 

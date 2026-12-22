@@ -12,7 +12,7 @@ import threading
 from datetime import datetime
 
 from .log import get_logger
-from .rutas import CONFIG_FILE, DATOS
+from .rutas import CONFIG_FILE, DATOS, carpeta_privada, privado
 
 log = get_logger("pandex.config")
 
@@ -162,6 +162,7 @@ class Config:
         if not self.ruta.exists():
             self.guardar()
             return
+        privado(self.ruta)
         guardado = _leer(self.ruta)
         if guardado is None:
             guardado = self._recuperar()
@@ -182,9 +183,10 @@ class Config:
         """``config.json`` no se puede leer: se aparta y se usa la última copia buena, si hay."""
         if self.copia is not None:
             try:
-                self.copia.parent.mkdir(parents=True, exist_ok=True)
+                carpeta_privada(self.copia.parent)
                 apartado = self.copia.with_name(f"config-danado-{_marca()}.json")
                 os.replace(self.ruta, apartado)
+                privado(apartado)
                 from .limpieza import limitar
 
                 limitar(self.copia.parent, "config-danado-*.json", DANADOS_QUE_QUEDAN)  # P3: con límite
@@ -203,11 +205,15 @@ class Config:
         try:
             actual = self.ruta.read_bytes()
             if self.copia.exists() and self.copia.read_bytes() == actual:
+                privado(self.copia)
                 return
-            self.copia.parent.mkdir(parents=True, exist_ok=True)
+            carpeta_privada(self.copia.parent)
             tmp = self.copia.with_name(self.copia.name + ".tmp")
-            tmp.write_bytes(actual)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(actual)
             os.replace(tmp, self.copia)
+            privado(self.copia)
         except OSError as exc:
             log.warning("no pude guardar la copia de la configuración: %s", exc)
 
@@ -219,11 +225,13 @@ class Config:
             if _es_de_fabrica(datos.get("mascota", {}).get("spritesheet")):
                 # el de fábrica no se guarda: así una actualización del personaje sí te llega
                 datos = {**datos, "mascota": {k: v for k, v in datos["mascota"].items() if k != "spritesheet"}}
-            with open(tmp, "w", encoding="utf-8") as fh:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(datos, fh, indent=2, ensure_ascii=False)
                 fh.flush()
                 os.fsync(fh.fileno())  # ROB-03: un corte de luz no deja el archivo vacío
             tmp.replace(self.ruta)
+            privado(self.ruta)
 
     @property
     def mascota(self):

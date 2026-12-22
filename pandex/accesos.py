@@ -138,13 +138,21 @@ def _icono_png(icono):
         return icono
 
 
+def _citar_xdg(arg):
+    """Escapa un argumento según XDG Desktop Entry Spec (comillas dobles y ``%%``)."""
+    texto = str(arg)
+    for origen, destino in (("\\", "\\\\"), ('"', '\\"'), ("$", "\\$"), ("`", "\\`"), ("%", "%%")):
+        texto = texto.replace(origen, destino)
+    return f'"{texto}"'
+
+
 def _entrada_desktop(icono):
     lineas = [
         "[Desktop Entry]",
         "Type=Application",
         f"Name={NOMBRE}",
         "Comment=Pandex, tu mascota de escritorio",
-        f"Exec={shlex.quote(sys.executable)} {shlex.quote(str(RAIZ / 'main.py'))}",
+        f"Exec={_citar_xdg(sys.executable)} {_citar_xdg(str(RAIZ / 'main.py'))}",
         f"Path={RAIZ}",
         "Terminal=false",
         "Categories=Utility;",

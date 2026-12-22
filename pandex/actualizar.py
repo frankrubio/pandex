@@ -21,6 +21,7 @@ instalan las dependencias nuevas en el ``.venv``.
 import hashlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import zipfile
@@ -44,7 +45,12 @@ URL_PUBLICADA = f"https://api.github.com/repos/{REPO}/releases/latest"
 ETIQUETA = re.compile(r"v\d+\.\d+\.\d+")
 
 # lo tuyo: nunca se reemplaza ni se borra
-PROTEGIDOS = {"config.json", "config.json.tmp", "logs", ".venv", "venv", ".python", ".git", "__pycache__"}
+PROTEGIDOS = {
+    "config.json", "config.json.tmp", "credenciales.json", "credenciales.json.tmp",
+    "logs", ".venv", "venv", ".python", ".git", "__pycache__",
+}
+_MAX_ZIP_ARCHIVOS = 2000
+_MAX_ZIP_BYTES = 150 * 1024 * 1024
 
 _SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -133,14 +139,17 @@ def _abrir(url, timeout=10, si_falta=False):
 
     from . import red
 
-    try:  # PRI-04: solo GitHub
+    try:  # PRI-04: la URL inicial siempre debe ser de GitHub
         red.exigir(url, red.GITHUB)
     except red.ErrorRed as exc:
         log.warning("%s", exc)
         raise ErrorActualizacion("No pude buscar la actualización: la dirección no es de GitHub.") from exc
     try:
-        return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Pandex"}),
-                                      timeout=timeout)
+        req = urllib.request.Request(url, headers={"User-Agent": "Pandex"})
+        return red.abrir_url(req, permitidos=red.GITHUB_DESCARGAS, solo_https=True, timeout=timeout)
+    except red.ErrorRed as exc:
+        log.warning("%s", exc)
+        raise ErrorActualizacion("GitHub redirigió a una dirección no permitida; se detuvo por seguridad.") from exc
     except urllib.error.HTTPError as exc:
         if si_falta and exc.code == 404:
             return None
@@ -160,15 +169,7 @@ def _publicada():
     """La última versión publicada, o None si el repositorio aún no publicó ninguna (ACT-02)."""
     import json
 
-    try:
-        respuesta = _abrir(URL_PUBLICADA, si_falta=True)
-    except ErrorActualizacion as exc:
-        codigo = getattr(exc.__cause__, "code", None)
-        mensaje = str(exc).lower()
-        if codigo in (403, 429) or "403" in mensaje or "429" in mensaje or "esperar" in mensaje:
-            log.info("API de GitHub limitada; consulto main: %s", exc)
-            return None
-        raise
+    respuesta = _abrir(URL_PUBLICADA, si_falta=True)
     if respuesta is None:
         return None
     with respuesta:
@@ -233,9 +234,9 @@ def aplicar(raiz=RAIZ, avisar=lambda texto: None, zip_local=None, info=None):
     antes = _huellas(raiz)
     if zip_local is None and modo(raiz) == "git":
         resultado = _con_git(raiz, avisar, etiqueta)
-    elif zip_local is None and etiqueta:
-        if not info.get("zip") or not info.get("sha256"):
-            raise ErrorActualizacion("La versión publicada no trae su huella (SHA-256), así que no la instalo. "
+    elif zip_local is None:
+        if not etiqueta or not info.get("zip") or not info.get("sha256"):
+            raise ErrorActualizacion("No hay una versión publicada verificada con SHA-256 para instalar por ZIP. "
                                      "Inténtalo más tarde.")
         resultado = _con_zip(raiz, avisar, url=info["zip"], sha256=info["sha256"])
     else:
@@ -316,7 +317,41 @@ def _comprobar(archivo, url_sha256):
 
 
 def _protegido(relativa):
-    return any(parte in PROTEGIDOS for parte in relativa.parts)
+    for parte in relativa.parts:
+        if parte in PROTEGIDOS or parte.startswith("config.json.antes-") or parte.startswith("config-danado-"):
+            return True
+    return False
+
+
+def _extraer_zip_seguro(archivo, destino):
+    """Extrae un ZIP evitando path traversal, enlaces simbólicos y bombas de descompresión."""
+    destino.mkdir(parents=True, exist_ok=True)
+    base = destino.resolve()
+    total = 0
+    with zipfile.ZipFile(archivo) as z:
+        entradas = z.infolist()
+        if len(entradas) > _MAX_ZIP_ARCHIVOS:
+            raise ErrorActualizacion("El archivo descargado trae demasiados archivos; no toqué nada.")
+        for info in entradas:
+            if stat.S_ISLNK(info.external_attr >> 16):
+                raise ErrorActualizacion("El archivo descargado contiene enlaces simbólicos; no toqué nada.")
+            limpio = info.filename.replace("\\", "/")
+            partes = limpio.split("/")
+            if limpio.startswith("/") or (partes and ":" in partes[0]) or ".." in partes:
+                raise ErrorActualizacion("El archivo descargado no es válido.")
+            objetivo = (base / limpio).resolve()
+            if objetivo != base and not objetivo.is_relative_to(base):
+                raise ErrorActualizacion("El archivo descargado no es válido.")
+            if info.is_dir():
+                objetivo.mkdir(parents=True, exist_ok=True)
+                continue
+            objetivo.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(info) as src, open(objetivo, "wb") as dst:
+                while bloque := src.read(64 * 1024):
+                    total += len(bloque)
+                    if total > _MAX_ZIP_BYTES:
+                        raise ErrorActualizacion("El archivo descargado excede el tamaño máximo permitido.")
+                    dst.write(bloque)
 
 
 def _con_zip(raiz, avisar, zip_local=None, url=URL_ZIP, sha256=None):
@@ -329,13 +364,7 @@ def _con_zip(raiz, avisar, zip_local=None, url=URL_ZIP, sha256=None):
         if sha256:
             _comprobar(archivo, sha256)
         try:
-            with zipfile.ZipFile(archivo) as z:
-                for nombre in z.namelist():  # nada de rutas que se salgan de la carpeta
-                    limpio = nombre.replace("\\", "/")
-                    partes = limpio.split("/")
-                    if limpio.startswith("/") or (partes and ":" in partes[0]) or ".." in partes:
-                        raise ErrorActualizacion("El archivo descargado no es válido.")
-                z.extractall(trabajo / "nuevo")
+            _extraer_zip_seguro(archivo, trabajo / "nuevo")
         except zipfile.BadZipFile as exc:
             raise ErrorActualizacion("El archivo descargado está dañado. Inténtalo de nuevo.") from exc
 

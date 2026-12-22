@@ -259,5 +259,157 @@ class ClavesDocumentadas(unittest.TestCase):
         self.assertEqual(faltan, [], "agrega estas claves a docs/privacidad.md")
 
 
+class SeguridadFase1(unittest.TestCase):
+    def test_log_redacta_dicts_oauth_y_urlencoded(self):
+        from urllib.parse import quote
+
+        from pandex import log as mod_log
+
+        secreto = "tok/abc+123=xyz"
+        mod_log.ocultar(secreto)
+        texto = (
+            "'Authorization': 'Basic dXNlcjpwYXNz' "
+            "'X-Api-Key': 'mi-clave-secreta' "
+            "https://ejemplo/cb?code=4/0AbcDef&state=ok "
+            f"url={quote(secreto, safe='')}"
+        )
+        limpio = mod_log.limpiar(texto)
+        self.assertNotIn("dXNlcjpwYXNz", limpio)
+        self.assertNotIn("mi-clave-secreta", limpio)
+        self.assertNotIn("4/0AbcDef", limpio)
+        self.assertNotIn(quote(secreto, safe=""), limpio)
+
+    def test_permisos_privados_config_log_e_historial(self):
+        import stat
+
+        from pandex import log as mod_log, rutas
+        from pandex.canvas.historial import Historial
+        from pandex.config import Config
+
+        if rutas.WINDOWS:
+            self.skipTest("permisos POSIX solo en Linux/macOS")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cfg_path = base / "config.json"
+            copia = base / "datos" / "config-ultima-buena.json"
+            cfg = Config(cfg_path, copia=copia)
+            cfg.guardar()
+            self.assertEqual(stat.S_IMODE(os.stat(cfg_path).st_mode), 0o600)
+            cfg.datos["mascota"]["nombre"] = "Prueba"
+            cfg.guardar()
+            cfg._copiar_la_buena()
+            self.assertEqual(stat.S_IMODE(os.stat(copia).st_mode), 0o600)
+
+            hist_path = base / "datos" / "historial_canvas.json"
+            h = Historial(hist_path)
+            h.anotar("1", base / "doc.pdf", 10)
+            h.guardar()
+            self.assertEqual(stat.S_IMODE(os.stat(hist_path).st_mode), 0o600)
+
+            log_dir = base / "logs"
+            log_file = log_dir / "pandex.log"
+            handler = mod_log._manejador(log_file)
+            try:
+                self.assertEqual(stat.S_IMODE(os.stat(log_dir).st_mode), 0o700)
+                self.assertEqual(stat.S_IMODE(os.stat(log_file).st_mode), 0o600)
+            finally:
+                handler.close()
+
+    def test_navegador_valida_url_y_usa_doble_guion(self):
+        from pandex.canvas import navegador
+
+        with mock.patch.object(navegador, "ruta", return_value="/usr/bin/chrome"), \
+                mock.patch.object(navegador, "perfil", return_value=Path(tempfile.mkdtemp())), \
+                mock.patch.object(navegador.subprocess, "Popen") as popen:
+            for mala in ("--eval=malo", "file:///etc/passwd", "javascript:alert(1)", "http://ejemplo.com"):
+                with self.assertRaises(navegador.ErrorNavegador):
+                    navegador.abrir_ventana_normal("chrome", mala)
+            popen.assert_not_called()
+            navegador.abrir_ventana_normal("chrome", "https://utec.instructure.com")
+            cmd = popen.call_args.args[0]
+            self.assertEqual(cmd[-2:], ["--", "https://utec.instructure.com"])
+
+    def test_ipc_local_server_restringido_al_usuario(self):
+        import main as mod_main
+        from PyQt6.QtNetwork import QLocalServer
+
+        user_opt = QLocalServer.SocketOption.UserAccessOption
+        servidor_falso = mock.Mock()
+        clase_falsa = mock.Mock(return_value=servidor_falso)
+        clase_falsa.SocketOption = QLocalServer.SocketOption
+        app_falsa = mock.Mock()
+        with mock.patch("PyQt6.QtNetwork.QLocalServer", clase_falsa):
+            mod_main.escuchar(app_falsa)
+        servidor_falso.setSocketOptions.assert_called_once_with(user_opt)
+
+    def test_anonimizar_para_issue(self):
+        from pandex.ui.visor_registro import anonimizar_para_issue
+
+        lineas = [
+            "2026-10-08 19:56:01,123 [INFO] pandex: abriendo /home/alice/OneDrive - UTEC/doc.pdf",
+            "2026-10-08 19:56:02,000 [ERROR] pandex: usuario alice@uni.edu.pe en https://miuni.instructure.com/api/v1/courses",
+            r"2026-10-08 19:56:03,000 [INFO] pandex: C:\Users\alice\Cursos\a.pdf",
+        ]
+        salida = anonimizar_para_issue(
+            lineas,
+            home="/home/alice",
+            usuario="alice",
+            canvas_url="https://miuni.instructure.com",
+        )
+        self.assertNotIn("alice", salida)
+        self.assertNotIn("miuni.instructure.com", salida)
+        self.assertIn("~/OneDrive - UTEC/doc.pdf", salida)
+        self.assertIn("canvas.ejemplo", salida)
+        self.assertIn("<correo>", salida)
+
+    def test_limpiar_nombre_y_symlinks_markdown(self):
+        from pandex.canvas.nombres import limpiar_nombre
+        from pandex.markdown import archivos
+
+        self.assertEqual(limpiar_nombre("CON.pdf"), "_CON.pdf")
+        self.assertEqual(limpiar_nombre("nul"), "_nul")
+        self.assertNotIn("\x00", limpiar_nombre("a\x00b\nc.pdf"))
+        self.assertNotIn("\n", limpiar_nombre("a\x00b\nc.pdf"))
+        self.assertEqual(limpiar_nombre(".."), "sin_nombre")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            externo = base / "secreto.txt"
+            externo.write_text("NO", encoding="utf-8")
+            carpeta = base / "curso"
+            carpeta.mkdir()
+            (carpeta / "normal.txt").write_text("SI", encoding="utf-8")
+            enlace = carpeta / "fuga.txt"
+            try:
+                enlace.symlink_to(externo)
+            except OSError:
+                self.skipTest("symlinks no soportados")
+            encontrados = [p.name for p in archivos.recorrer(carpeta, True)]
+            self.assertEqual(encontrados, ["normal.txt"])
+            destino_link = base / "destino.md"
+            destino_link.symlink_to(externo)
+            with self.assertRaises(OSError):
+                archivos.escribir_atomico(destino_link, "nuevo")
+
+    def test_personaje_nuevo_limita_zip_e_imagen(self):
+        import zipfile
+
+        from pandex import personaje_nuevo
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            img = base / "grande.png"
+            img.write_bytes(b"\x89PNG" + b"0" * 100)
+            with mock.patch.object(personaje_nuevo, "MAX_IMAGEN", 20):
+                with self.assertRaises(personaje_nuevo.ErrorPersonaje):
+                    personaje_nuevo._leer(img)
+            z = base / "grande.zip"
+            with zipfile.ZipFile(z, "w") as zf:
+                zf.writestr("pet.json", "{" + " " * 200 + "}")
+                zf.writestr("spritesheet.png", b"\x89PNG" + b"0" * 100)
+            with mock.patch.object(personaje_nuevo, "MAX_ZIP", 20):
+                with self.assertRaises(personaje_nuevo.ErrorPersonaje):
+                    personaje_nuevo._abrir(z)
+
+
 if __name__ == "__main__":
     unittest.main()

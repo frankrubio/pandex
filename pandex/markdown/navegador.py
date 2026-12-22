@@ -4,6 +4,7 @@ Una tabla como la del Explorador de Windows (nombre, estado, tipo, tamaño y fec
 además dice qué es material de estudio y qué ya está en ``.md``.
 """
 
+import os
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -413,7 +414,7 @@ class Navegador(QDialog):
         if raiz is None:
             return str(ruta)
         rel = ruta.relative_to(raiz[1])
-        return raiz[0].split(" · ")[0] + ("\\" + str(rel) if str(rel) != "." else "")
+        return raiz[0].split(" · ")[0] + (os.sep + str(rel) if str(rel) != "." else "")
 
     def _refrescar_botones(self):
         n = len(self.marcados)

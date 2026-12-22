@@ -356,6 +356,21 @@ def _instalar_desde_temporal(temporal, carpeta, origen):
     return destino, manifest, sha256
 
 
+_IDS_INTEGRADOS = frozenset({"sync_canvas", "convertir_md", "comprimir", "ejemplo_saludo"})
+
+
+def _ids_reservados():
+    from .rutas import TASKS_DIR
+
+    reservados = set(CATALOGO_OFICIAL) | set(_IDS_INTEGRADOS)
+    try:
+        if TASKS_DIR.is_dir():
+            reservados.update(p.stem for p in TASKS_DIR.glob("*.py") if not p.name.startswith("_"))
+    except OSError:
+        pass
+    return reservados
+
+
 def instalar_personal(ruta_zip, carpeta):
     """Instala un ZIP personal validado en una carpeta separada por id."""
     carpeta = Path(carpeta)
@@ -363,6 +378,8 @@ def instalar_personal(ruta_zip, carpeta):
         temporal = Path(tmp) / "contenido"
         instalar_zip(ruta_zip, temporal)
         manifest = leer_manifest(temporal)
+        if manifest["id"] in _ids_reservados():
+            raise ErrorPaquete("Ese identificador está reservado para una función oficial de Pandex.")
         if (carpeta / manifest["id"]).exists():
             raise ErrorPaquete("Ya existe un plugin personal con ese id")
         destino, manifest, _sha = _instalar_desde_temporal(temporal, carpeta, "personal")
@@ -381,7 +398,9 @@ def revisar_personal(ruta_zip):
 def actualizar_personal(ruta_zip, carpeta):
     """Actualiza un plugin personal validando en temporal y preservando estado.json (PLG-06/PLG-09)."""
     carpeta = Path(carpeta)
-    revisar_personal(ruta_zip)
+    manifest = revisar_personal(ruta_zip)
+    if manifest["id"] in _ids_reservados():
+        raise ErrorPaquete("Ese identificador está reservado para una función oficial de Pandex.")
     with tempfile.TemporaryDirectory(prefix="pandex-plugin-update-") as tmp:
         temporal = Path(tmp) / "contenido"
         instalar_zip(ruta_zip, temporal)
@@ -394,6 +413,7 @@ def descubrir_personales(carpeta):
     """Carga plugins personales activos sin exponer ningún plugin roto al resto de Pandex (PLG-10/PLG-12)."""
     carpeta = Path(carpeta)
     carpeta.mkdir(parents=True, exist_ok=True)
+    registro = _leer_json_dict(_archivo_registro(carpeta))
     encontradas = []
     vistos = set()
     for directorio in sorted(p for p in carpeta.iterdir() if p.is_dir() and not p.name.startswith(".")):
@@ -406,6 +426,10 @@ def descubrir_personales(carpeta):
                 continue
             if not esta_activo(carpeta, pid):
                 log.info("plugin personal desactivado '%s', se omite", pid)
+                continue
+            huella_esperada = (registro.get(pid) or {}).get("sha256")
+            if huella_esperada and _huella_directorio(directorio) != huella_esperada:
+                log.warning("plugin '%s' alterado fuera de Pandex; omitido por seguridad", pid)
                 continue
             archivo = _ruta_segura(directorio, manifest["entrada"])
             modulo_nombre = f"pandex_plugin_personal_{pid}"
@@ -519,15 +543,18 @@ _PLANTILLAS_CONECTORES = {
 
 def leer_guia(carpeta, id_plugin):
     """Devuelve el contenido Markdown de ``README.md`` de un plugin instalado o del catálogo."""
+    if not isinstance(id_plugin, str) or not ID_RE.fullmatch(id_plugin):
+        return ""
     carpeta = Path(carpeta)
-    ruta = carpeta / id_plugin / "README.md"
-    if ruta.is_file():
-        try:
+    try:
+        base = carpeta.resolve()
+        ruta = (base / id_plugin / "README.md").resolve()
+        if ruta.is_relative_to(base) and ruta.is_file():
             texto = ruta.read_text(encoding="utf-8").strip()
             if texto:
                 return texto
-        except OSError:
-            pass
+    except OSError:
+        pass
     plantilla = _PLANTILLAS_CONECTORES.get(id_plugin)
     if plantilla:
         return plantilla.get("readme", "")
@@ -633,6 +660,12 @@ def sembrar_conectores(carpeta):
                 "origen": "oficial",
             }
             registro_actualizado = True
+        if id_plugin == "calendar_google":
+            activos = _leer_json_dict(archivo_activos(carpeta))
+            if id_plugin not in activos:
+                estado_cal = _leer_json_dict(destino / "estado.json")
+                if not estado_cal.get("conectado"):
+                    cambiar_activo(carpeta, id_plugin, False)
         sembrados.append(destino)
     if registro_actualizado:
         _escribir_json(_archivo_registro(carpeta), registro)

@@ -33,7 +33,9 @@
 - **Cambio:** `pandex/red.py`; `cliente.py` y `actualizar.py` lo usan.
 - **Terminado cuando:** prueba en verde.
 
-## T004.4 · Copiar el registro anonimizado
+## T004.4 · Copiar el registro anonimizado ✅
+
+- **Hecho:** `anonimizar_para_issue()` y botón «Copiar para un issue» en `pandex/ui/visor_registro.py`; pruebas en `tests/test_privacidad.py::SeguridadFase1::test_anonimizar_para_issue`.
 
 - **Requisitos:** PRI-05
 - **Depende de:** —

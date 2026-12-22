@@ -70,6 +70,7 @@ def escuchar(app):
 
     QLocalServer.removeServer(CANAL)  # uno viejo, si Pandex se cerró de golpe
     servidor = QLocalServer(app)
+    servidor.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
     servidor.listen(CANAL)
 
     def atender():

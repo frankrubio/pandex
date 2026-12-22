@@ -43,8 +43,8 @@ def reducir_pdf(origen, destino, gs=None):
         return False
     try:
         r = subprocess.run(
-            [gs, "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5", "-dPDFSETTINGS=/ebook",
-             "-dNOPAUSE", "-dQUIET", "-dBATCH", f"-sOutputFile={destino}", str(origen)],
+            [gs, "-dSAFER", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5", "-dPDFSETTINGS=/ebook",
+             "-dNOPAUSE", "-dQUIET", "-dBATCH", f"-sOutputFile={destino}", "-f", str(Path(origen).resolve())],
             capture_output=True, timeout=600, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError) as exc:
@@ -66,11 +66,31 @@ def destino_para(carpeta):
     return zip_
 
 
+def _tiene_symlink_relativo(ruta, raiz):
+    """True si ``ruta`` o algún directorio intermedio dentro de ``raiz`` es enlace simbólico."""
+    actual = ruta
+    while actual != raiz and actual != actual.parent:
+        if actual.is_symlink():
+            return True
+        actual = actual.parent
+    return False
+
+
 def comprimir(carpeta, destino=None, pdfs=False, progreso=None):
     """Crea el .zip de ``carpeta``. Devuelve ``{"zip", "antes", "despues", "pdfs"}``."""
     carpeta = Path(carpeta)
+    raiz = carpeta.resolve()
     destino = Path(destino) if destino else destino_para(carpeta)
-    archivos = sorted(p for p in carpeta.rglob("*") if p.is_file() and p != destino)
+    archivos = []
+    for p in sorted(carpeta.rglob("*")):
+        if p == destino or _tiene_symlink_relativo(p, carpeta):
+            continue
+        try:
+            if not p.resolve().is_relative_to(raiz) or not p.is_file():
+                continue
+        except OSError:
+            continue
+        archivos.append(p)
     gs = ghostscript() if pdfs else None
     antes, reducidos = 0, 0
     temporal = destino.with_name(destino.name + ".parcial")

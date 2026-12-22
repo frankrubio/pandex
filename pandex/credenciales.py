@@ -7,11 +7,15 @@ from . import rutas
 
 _SIN_CARGAR = object()
 _keyring = _SIN_CARGAR
-_permitir_archivo = True
+_permitir_archivo = False
 
 
 class ErrorCredencial(RuntimeError):
     pass
+
+
+class SinAlmacenSeguro(ErrorCredencial):
+    """No hay un llavero seguro disponible y el usuario aún no autorizó archivo privado."""
 
 
 def _obtener_keyring():
@@ -77,26 +81,52 @@ def _borrar_de_archivo(nombre):
         pass
 
 
-def guardar(nombre, valor):
+def tiene_archivo():
+    """True si ya existe un respaldo privado autorizado en ``DATOS/credenciales.json``."""
+    return _ruta_archivo().is_file()
+
+
+def almacen_disponible():
+    """True si ``keyring`` está disponible con un backend seguro utilizable."""
+    modulo = _obtener_keyring()
+    if modulo is None:
+        return False
+    obtener_backend = getattr(modulo, "get_keyring", None)
+    if callable(obtener_backend):
+        try:
+            backend = obtener_backend()
+        except Exception:
+            return False
+        prioridad = getattr(backend, "priority", 0)
+        nombre = type(backend).__name__.lower()
+        if "fail" in nombre or "null" in nombre or (isinstance(prioridad, (int, float)) and prioridad <= 0):
+            return False
+    return True
+
+
+def guardar(nombre, valor, permitir_archivo=None):
     nombre = _clave(nombre)
     if not isinstance(valor, str) or not valor:
         raise ErrorCredencial("La credencial está vacía")
+    usar_archivo = _permitir_archivo if permitir_archivo is None else bool(permitir_archivo)
     modulo = _obtener_keyring()
     if modulo is None:
-        raise ErrorCredencial("Instala el soporte de credenciales seguro y vuelve a conectar.")
-    try:
-        modulo.set_password("Pandex", nombre, valor)
-        _borrar_de_archivo(nombre)
-        return
-    except Exception as exc:
-        if not _permitir_archivo:
-            raise ErrorCredencial("No pude guardar la credencial en el almacén seguro.") from exc
+        if not usar_archivo:
+            raise SinAlmacenSeguro("Instala el soporte de credenciales seguro y vuelve a conectar.")
+    else:
+        try:
+            modulo.set_password("Pandex", nombre, valor)
+            _borrar_de_archivo(nombre)
+            return
+        except Exception as exc:
+            if not usar_archivo:
+                raise SinAlmacenSeguro("No pude guardar la credencial en el llavero seguro del sistema.") from exc
     try:
         datos = _leer_archivo()
         datos[nombre] = valor
         _escribir_archivo(datos)
     except Exception as exc:
-        raise ErrorCredencial("No pude guardar la credencial en el almacén seguro.") from exc
+        raise ErrorCredencial("No pude guardar la credencial en el archivo privado.") from exc
 
 
 def leer(nombre):
@@ -109,7 +139,7 @@ def leer(nombre):
                 return valor
         except Exception:
             pass
-    if not _permitir_archivo:
+    if not _permitir_archivo and not tiene_archivo():
         return None
     valor = _leer_archivo().get(nombre)
     return valor if isinstance(valor, str) and valor else None

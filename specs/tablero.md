@@ -84,7 +84,7 @@ Estados: `libre` · `en curso (rama)` · `hecha` · `bloqueada (motivo)`
 | T005.6 | Leer las preferencias del sistema en un solo lugar | 005 | — | libre |
 | T005.7 | Configuración abre rápido | 005 | — | en curso (claude/vibrant-volta-t1vhh9; falta medir en la PC de referencia) |
 | T005.8 | Menú para estudiantes (Canvas primero, lo de programadores oculto, errores en español) | 005 | — | en curso (claude/vibrant-volta-t1vhh9) |
-| T004.4 | Copiar el registro anonimizado | 004 | — | libre |
+| T004.4 | Copiar el registro anonimizado | 004 | — | hecha |
 
 ## Prioridad 5 · Comodidad para quien programa
 

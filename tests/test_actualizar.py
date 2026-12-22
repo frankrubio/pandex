@@ -361,24 +361,62 @@ class Publicadas(_ConRaiz):
         self.assertEqual(info["remota"], "9.0.0")
         self.assertNotIn("etiqueta", info)
 
-    def test_limite_de_api_github_usa_main(self):
+    def test_limite_de_api_github_no_cae_a_main(self):
         import urllib.error
         from unittest import mock
 
-        abrir, _pedidos = _red_falsa({actualizar.URL_VERSION: b'__version__ = "9.0.0"\n',
-                                     actualizar.URL_NOVEDADES: b"## 9.0.0\n\n- algo\n"})
+        pedidos = []
 
         def abrir_con_limite(url, timeout=10, si_falta=False):
-            if url == API:
-                exc = urllib.error.HTTPError(url, 403, "rate limit", {}, None)
-                raise actualizar.ErrorActualizacion(actualizar._explicar(exc)) from exc
-            return abrir(url, timeout=timeout, si_falta=si_falta)
+            pedidos.append(url)
+            exc = urllib.error.HTTPError(url, 403, "rate limit", {}, None)
+            raise actualizar.ErrorActualizacion(actualizar._explicar(exc)) from exc
 
         with mock.patch.object(actualizar, "_abrir", abrir_con_limite):
-            info = actualizar.buscar()
-        self.assertEqual(info["remota"], "9.0.0")
-        self.assertTrue(info["hay_nueva"])
-        self.assertNotIn("etiqueta", info)
+            with self.assertRaises(actualizar.ErrorActualizacion) as ctx:
+                actualizar.buscar()
+        self.assertIn("esperar", str(ctx.exception).lower())
+        self.assertEqual(pedidos, [API], "no debe caer silenciosamente a main ante 403/429")
+
+    def test_zip_sin_version_publicada_no_instala_main(self):
+        from unittest import mock
+
+        with mock.patch.object(actualizar, "modo", return_value="zip"), \
+                mock.patch.object(actualizar, "_abrir", side_effect=AssertionError("no debe bajar main")):
+            with self.assertRaises(actualizar.ErrorActualizacion):
+                actualizar.aplicar(self.raiz, info={"remota": "9.0.0"})
+        self.assertEqual(self._texto("main.py"), "viejo")
+
+    def test_zip_rechaza_symlink_y_vuelta_valida_rutas(self):
+        import stat
+        import zipfile
+
+        from pandex import vuelta
+
+        malo = self.raiz.parent / "symlink_upd.zip"
+        with zipfile.ZipFile(malo, "w") as zf:
+            info = zipfile.ZipInfo("pandex-9.0.0/malo")
+            info.create_system = 3
+            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            zf.writestr(info, "/etc/passwd")
+        with self.assertRaises(actualizar.ErrorActualizacion):
+            actualizar.aplicar(self.raiz, zip_local=malo)
+
+        with self.assertRaises(vuelta.ErrorVuelta):
+            vuelta._volver_zip({"modo": "zip", "respaldo": str(self.raiz.parent), "hacia": "9.0.0"}, self.raiz)
+        with self.assertRaises(vuelta.ErrorVuelta):
+            vuelta._volver_zip({"modo": "zip", "respaldo": "", "hacia": "../escape"}, self.raiz)
+
+    def test_red_abrir_url_bloquea_redireccion_externa(self):
+        import urllib.request
+        from pandex import red
+
+        handler = red._RedirectHandlerSeguro(permitidos=red.GITHUB, solo_https=True)
+        req = urllib.request.Request("https://github.com/frankrubio/pandex")
+        with self.assertRaises(red.ErrorRed):
+            handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example/payload.zip")
+        with self.assertRaises(red.ErrorRed):
+            handler.redirect_request(req, None, 302, "Found", {}, "http://github.com/frankrubio/pandex")
 
     def test_con_su_sha256_se_aplica(self):
         from unittest import mock

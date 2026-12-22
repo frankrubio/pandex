@@ -63,10 +63,12 @@ class Credenciales(unittest.TestCase):
         keyring_roto = mock.Mock()
         keyring_roto.set_password.side_effect = RuntimeError("sin servicio D-Bus")
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(credenciales, "_keyring", keyring_roto), \
-                    mock.patch.object(credenciales, "_permitir_archivo", False):
-                with self.assertRaises(credenciales.ErrorCredencial):
+            datos = Path(tmp) / "datos"
+            with mock.patch.object(rutas, "DATOS", datos), \
+                    mock.patch.object(credenciales, "_keyring", keyring_roto):
+                with self.assertRaises(credenciales.SinAlmacenSeguro):
                     credenciales.guardar("google.calendar.test", "tok-secreto")
+                self.assertFalse((datos / "credenciales.json").exists())
 
 
 class GoogleCalendar(unittest.TestCase):
@@ -112,10 +114,27 @@ class GoogleCalendar(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "config.json"
             config.write_text("{}", encoding="utf-8")
-            with mock.patch.object(calendar_google.credenciales, "borrar") as borrar:
+            with mock.patch.object(calendar_google.credenciales, "leer", return_value=None), \
+                    mock.patch.object(calendar_google.credenciales, "borrar") as borrar:
                 calendar_google.revocar()
             borrar.assert_called_once_with("google.calendar.refresh")
             self.assertNotIn("refresh", config.read_text(encoding="utf-8"))
+
+    def test_revocacion_intenta_revocar_en_google_y_borra_si_falla_red(self):
+        llamadas = []
+
+        def fake_urlopen(solicitud, timeout=0):
+            llamadas.append((solicitud.full_url, solicitud.data))
+            raise OSError("sin internet")
+
+        with mock.patch.object(calendar_google.credenciales, "leer", side_effect=lambda k: "ref-99" if k == calendar_google.REFRESH_KEY else None), \
+                mock.patch.object(calendar_google.credenciales, "borrar") as borrar, \
+                mock.patch.object(calendar_google.urllib.request, "urlopen", side_effect=fake_urlopen):
+            calendar_google.revocar()
+        self.assertEqual(len(llamadas), 1)
+        self.assertEqual(llamadas[0][0], "https://oauth2.googleapis.com/revoke")
+        self.assertIn(b"token=ref-99", llamadas[0][1])
+        borrar.assert_called_once_with(calendar_google.REFRESH_KEY)
 
     def test_access_token_envia_client_id_y_secret_y_valida_google(self):
         with tempfile.TemporaryDirectory() as tmp:

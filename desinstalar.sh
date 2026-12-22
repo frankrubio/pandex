@@ -2,7 +2,7 @@
 # Desinstala Pandex en Linux: muestra la lista exacta de lo que va a quitar y pregunta antes.
 # Tu carpeta de cursos no se toca. Uso:  ./desinstalar.sh      (si no abre:  bash desinstalar.sh)
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 
 PY=.venv/bin/python
 [ -x "$PY" ] || PY=python3

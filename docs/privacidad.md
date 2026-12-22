@@ -32,8 +32,8 @@ que hace Pandex, es un error: repórtalo (ver [SECURITY.md](../SECURITY.md)).
 | Estado de plugins activos o desactivados | `plugins_personales/activos.json` (carpeta de datos) | recordar qué plugins están activos |
 | Caché de plugins publicados | `plugins_publicados/` (carpeta de datos) | instalar sin modificar el repositorio |
 | Configuración local de Google Calendar (Beta) | `plugins_personales/calendar_google/estado.json` | `client_id`, `calendar_id` y estado de conexión; sin tokens |
-| Respaldo privado de credenciales | `credenciales.json` (carpeta de datos, `0600`) | respaldo privado si no hay almacén seguro del sistema |
-| Refresh token y secreto opcional de Google Calendar (Beta) | almacén seguro del sistema (o `credenciales.json` `0600`) | renovar el acceso sin contraseña |
+| Respaldo privado de credenciales | `credenciales.json` (carpeta de datos, `0600`) | **solo si lo autorizas explícitamente** cuando no hay almacén seguro del sistema (`keyring`) |
+| Refresh token y secreto opcional de Google Calendar (Beta) | almacén seguro del sistema (o `credenciales.json` `0600` si lo autorizaste) | renovar el acceso sin contraseña; al desconectar se intenta revocar en Google y se borra localmente |
 | Respaldos de actualizaciones | `respaldos/` (carpeta de datos) | volver atrás si algo sale mal |
 | Punto de vuelta de la última actualización (versiones y archivos, nada tuyo) | `actualizacion.json` (carpeta de datos) | «Volver a la versión anterior» |
 | Registro de eventos | `logs/pandex.log` (carpeta de Pandex, máx. ~4 MB) | entender qué pasó |
@@ -56,9 +56,9 @@ En Linux, la carpeta de datos y los perfiles del navegador son solo para tu usua
 
 El registro incluye nombres de cursos y de archivos, y rutas de tu PC. Por eso:
 
-- **Antes de pegarlo en un issue, revísalo** y borra lo que no quieras compartir.
+- **Antes de pegarlo en un issue, revísalo** y borra lo que no quieras compartir. En «Ver registro» puedes usar **Copiar para un issue** (PRI-05), que reemplaza tu carpeta personal (`~`), usuario, host de Canvas y correos electrónicos.
 - Nunca incluye contraseñas, cookies ni tokens: un filtro los cambia por `[oculto]` antes de
-  escribir, aunque vengan dentro de un error (spec 004, PRI-03).
+  escribir (incluyendo variantes codificadas en URL, diccionarios y parámetros `code=`), aunque vengan dentro de un error (spec 004, PRI-03).
 
 ## Con quién habla
 
@@ -66,7 +66,7 @@ El registro incluye nombres de cursos y de archivos, y rutas de tu PC. Por eso:
 |---|---|---|
 | Tu Canvas (la dirección que escribiste) | al configurar y sincronizar | pedidos de lectura de la API con tu sesión, y descargas (Canvas las redirige a su almacenamiento de archivos; esa redirección la decide Canvas) |
 | Google Drive (`drive.google.com`, `docs.google.com`, `drive.usercontent.google.com`) | solo cuando un módulo o página de tu curso enlaza a un archivo de Google Drive | descarga el archivo enlazado (con tu sesión institucional si el enlace es exclusivo de tu universidad) |
-| GitHub (`api.github.com`, `github.com`, `raw.githubusercontent.com`, `codeload.github.com`) | al buscar actualizaciones (una vez al día como máximo; se puede apagar) | nada tuyo: lee la última versión publicada y sus novedades, y descarga su ZIP y su SHA-256 (GitHub los sirve desde `release-assets.githubusercontent.com`) |
+| GitHub (`api.github.com`, `github.com`, `raw.githubusercontent.com`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | al buscar actualizaciones (una vez al día como máximo; se puede apagar) | nada tuyo: lee la última versión publicada y sus novedades, y descarga su ZIP y su SHA-256 (el modo ZIP exige versión publicada verificada con SHA-256) |
 | PyPI (`pypi.org`, `files.pythonhosted.org`) | al instalar o actualizar Pandex o una función opcional | nada tuyo: descarga paquetes |
 | GitHub (`github.com`, que sirve el archivo desde `release-assets.githubusercontent.com`) | solo al instalar, si no tienes Python 3.12 o más nuevo y aceptas bajar uno | nada tuyo: descarga Python (python-build-standalone) y lo comprueba con la huella fija de `herramientas/python_portatil.txt` |
 | Google (`accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`) | solo si conectas y usas Google Calendar (Beta; aún en pruebas) | autorización OAuth PKCE y lectura/creación de eventos confirmados |

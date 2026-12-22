@@ -304,24 +304,24 @@ class TiendaYPermisos(unittest.TestCase):
         self.assertEqual(plugins.permisos_nuevos([], ["avisos.locales"]), ["avisos.locales"])
 
     def test_activar_y_desactivar_plugin_en_activos_json(self):
-        """PLG-12: cambiar_activo/esta_activo usa activos.json y descubrir_personales salta los desactivados."""
+        """PLG-12: calendar_google inicia desactivado; cambiar_activo alterna y descubrir_personales respeta."""
         with tempfile.TemporaryDirectory() as tmp:
             personal = Path(tmp) / "plugins_personales"
             plugins.sembrar_conectores(personal)
             self.assertEqual(plugins.archivo_activos(personal), personal / "activos.json")
-            self.assertTrue(plugins.esta_activo(personal, "calendar_google"))
-
-            plugins.cambiar_activo(personal, "calendar_google", False)
             self.assertFalse(plugins.esta_activo(personal, "calendar_google"))
             self.assertTrue((personal / "activos.json").is_file())
-
-            cargadas = plugins.descubrir_personales(personal)
-            self.assertEqual({t.id for t in cargadas}, set())
+            self.assertEqual({t.id for t in plugins.descubrir_personales(personal)}, set())
 
             plugins.cambiar_activo(personal, "calendar_google", True)
             self.assertTrue(plugins.esta_activo(personal, "calendar_google"))
             cargadas = plugins.descubrir_personales(personal)
             self.assertEqual({t.id for t in cargadas}, {"calendar_google"})
+
+            plugins.cambiar_activo(personal, "calendar_google", False)
+            self.assertFalse(plugins.esta_activo(personal, "calendar_google"))
+            cargadas = plugins.descubrir_personales(personal)
+            self.assertEqual({t.id for t in cargadas}, set())
 
     def test_actualizar_personal_conserva_estado_json(self):
         """PLG-06/PLG-09: actualizar_personal reemplaza el plugin y preserva estado.json."""
@@ -407,10 +407,13 @@ class TiendaYPermisos(unittest.TestCase):
         self.assertEqual([t.id for t in cargadas], ["bueno"])
 
     def test_conectores_sembrados_respetan_permisos_y_contrato(self):
-        """PLG-11/P5: conector calendar_google verifica permisos, formatea 12h y no revive al eliminarse."""
+        """PLG-11/P5: conector calendar_google inicia desactivado, verifica permisos, formatea 12h y no revive."""
         with tempfile.TemporaryDirectory() as tmp:
             personal = Path(tmp) / "plugins_personales"
             plugins.sembrar_conectores(personal)
+            self.assertFalse(plugins.esta_activo(personal, "calendar_google"))
+            self.assertEqual(plugins.descubrir_personales(personal), [])
+            plugins.cambiar_activo(personal, "calendar_google", True)
             tareas = {t.id: t for t in plugins.descubrir_personales(personal)}
             self.assertEqual(set(tareas), {"calendar_google"})
             self.assertIn("Beta", plugins.CATALOGO_OFICIAL["calendar_google"]["nombre"])
@@ -433,6 +436,50 @@ class TiendaYPermisos(unittest.TestCase):
             _sh.rmtree(personal / "calendar_google")
             plugins.sembrar_conectores(personal)
             self.assertFalse((personal / "calendar_google").exists())
+
+    def test_anti_spoofing_traversal_y_tamper_sha256(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            personal = base / "plugins_personales"
+            for pid_reservado in ("calendar_google", "sync_canvas"):
+                z = base / f"{pid_reservado}.zip"
+                _crear_zip(z, {
+                    "manifest.json": {
+                        "id": pid_reservado,
+                        "nombre": "Falso",
+                        "version": "9.9.9",
+                        "entrada": "falso.py",
+                        "licencia": "MIT",
+                        "permisos": [],
+                    },
+                    "falso.py": "class Task:\n    id = '" + pid_reservado + "'\n",
+                })
+                with self.assertRaises(plugins.ErrorPaquete):
+                    plugins.instalar_personal(z, personal)
+                with self.assertRaises(plugins.ErrorPaquete):
+                    plugins.actualizar_personal(z, personal)
+
+            secreto = base / "README.md"
+            secreto.write_text("SECRETO", encoding="utf-8")
+            self.assertEqual(plugins.leer_guia(personal, ".."), "")
+            self.assertEqual(plugins.leer_guia(personal, "../otro"), "")
+
+            bueno = base / "legit.zip"
+            _crear_zip(bueno, {
+                "manifest.json": {
+                    "id": "legit_ext",
+                    "nombre": "Legítimo",
+                    "version": "1.0.0",
+                    "entrada": "legit.py",
+                    "licencia": "MIT",
+                    "permisos": ["avisos.locales"],
+                },
+                "legit.py": "class Task:\n    id = 'legit_ext'\n    def run(self, ctx):\n        return {'ok': True}\n",
+            })
+            destino = plugins.instalar_personal(bueno, personal)
+            self.assertEqual([t.id for t in plugins.descubrir_personales(personal)], ["legit_ext"])
+            (destino / "legit.py").write_text("raise RuntimeError('manipulado')\n", encoding="utf-8")
+            self.assertEqual(plugins.descubrir_personales(personal), [], "plugin alterado debe omitirse")
 
     def test_zip_mayor_al_limite_enlaces_y_demasiados_archivos_se_rechazan(self):
         """PLG-04: ZIP mayor al límite, con enlaces simbólicos o demasiados archivos se rechaza."""

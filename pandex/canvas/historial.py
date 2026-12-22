@@ -17,7 +17,7 @@ import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from ..rutas import DATOS
+from ..rutas import DATOS, carpeta_privada, privado
 
 RUTA = DATOS / "historial_canvas.json"
 LEGADO = DATOS / "registro_canvas.json"  # nombre de las primeras versiones
@@ -136,10 +136,13 @@ class Historial:
     def guardar(self):
         if not self.cambios:
             return
-        self.ruta.parent.mkdir(parents=True, exist_ok=True)
+        carpeta_privada(self.ruta.parent)
         tmp = self.ruta.with_suffix(".tmp")
         datos = {"version": self.VERSION, "archivos": self.archivos,
                  "sin_listado": self.sin_listado, "omitidos": self.omitidos}
-        tmp.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(datos, fh, ensure_ascii=False)
         os.replace(tmp, self.ruta)
+        privado(self.ruta)
         self.cambios = False

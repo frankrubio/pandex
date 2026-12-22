@@ -43,6 +43,9 @@ set "QUIERE=%PANDEX_MARKDOWN%"
 if not defined QUIERE set /p "QUIERE=Instalar tambien Convertir a Markdown (PDF, Word, PowerPoint a .md; unos 280 MB)? [s/N] "
 if /i "%QUIERE%"=="s" goto :con_markdown
 if /i "%QUIERE%"=="si" goto :con_markdown
+if /i "%QUIERE%"=="sí" goto :con_markdown
+if /i "%QUIERE%"=="y" goto :con_markdown
+if /i "%QUIERE%"=="yes" goto :con_markdown
 echo Sin Convertir a Markdown: Pandex queda mas liviano.
 goto :sin_markdown
 :con_markdown

@@ -384,8 +384,11 @@ def _animacion(ventana, propiedad, nombre):
     return anim
 
 
-def animar_entrada(ventana, desplazamiento=10, ms=170):
-    """Aparece con un fundido y un leve ascenso. Una sola vez, al abrir: no cuesta nada después."""
+def animar_entrada(ventana, desplazamiento=0, ms=80):
+    """Fundido breve opcional al abrir. Por defecto instantáneo si ``ms <= 0``."""
+    if ms <= 0:
+        ventana.setWindowOpacity(1.0)
+        return
     final = ventana.pos()
     ventana.setWindowOpacity(0.0)
     opacidad = _animacion(ventana, b"windowOpacity", "_pandex_fundido")
@@ -395,57 +398,30 @@ def animar_entrada(ventana, desplazamiento=10, ms=170):
     opacidad.start()
     if desplazamiento:
         mover = _animacion(ventana, b"pos", "_pandex_ascenso")
-        mover.setDuration(ms + 40)
+        mover.setDuration(ms + 20)
         mover.setStartValue(final + QPoint(0, desplazamiento))
         mover.setEndValue(final)
         mover.start()
 
 
-def animar_cambio_pagina(widget, ms=130):
-    """Transición rápida de opacidad (130 ms, OutCubic) y limpia el efecto al terminar."""
+def animar_cambio_pagina(widget, ms=0):
+    """Cambio de página instantáneo sin ``QGraphicsOpacityEffect`` (evita lag por CPU en HiDPI)."""
     if widget is None:
         return
-    from PyQt6.QtWidgets import QGraphicsOpacityEffect
-
-    efecto = getattr(widget, "_pandex_efecto_opacidad", None)
-    if efecto is None:
-        efecto = QGraphicsOpacityEffect(widget)
-        widget.setGraphicsEffect(efecto)
-        widget._pandex_efecto_opacidad = efecto
-    anim = getattr(widget, "_pandex_anim_pagina", None)
-    if anim is None:
-        anim = QPropertyAnimation(efecto, b"opacity", widget)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-        def _soltar_efecto(w=widget):
-            if getattr(w, "_pandex_efecto_opacidad", None) is not None:
-                w.setGraphicsEffect(None)
-                w._pandex_efecto_opacidad = None
-                w._pandex_anim_pagina = None
-
-        anim.finished.connect(_soltar_efecto)
-        widget._pandex_anim_pagina = anim
-    anim.stop()
-    efecto.setOpacity(0.0)
-    anim.setDuration(ms)
-    anim.setStartValue(0.0)
-    anim.setEndValue(1.0)
-    anim.start()
+    if widget.graphicsEffect() is not None and getattr(widget, "_pandex_efecto_opacidad", None) is not None:
+        widget.setGraphicsEffect(None)
+        widget._pandex_efecto_opacidad = None
+        widget._pandex_anim_pagina = None
 
 
-def animar_menu(menu, ms=120):
-    """Menú flotante que aparece con un fundido corto (como los menús de ChatGPT). Una vez, sin timers."""
+def animar_menu(menu, ms=0):
+    """Abre el menú contextual al instante (sin fundido ``windowOpacity`` que se traba en X11/compositor)."""
     if menu is None:
         return
     try:
-        menu.setWindowOpacity(0.0)
+        menu.setWindowOpacity(1.0)
     except Exception:
         return
-    anim = _animacion(menu, b"windowOpacity", "_pandex_fundido_menu")
-    anim.setDuration(ms)
-    anim.setStartValue(0.0)
-    anim.setEndValue(1.0)
-    anim.start()
 
 
 def poner_rol(widget, rol):
@@ -461,6 +437,5 @@ def marcar_primario(boton):
 
 
 def preparar_dialogo(dialogo):
-    """Lo que todo diálogo de Pandex hace al mostrarse: barra de Windows 11 y entrada suave."""
+    """Lo que todo diálogo de Pandex hace al mostrarse: barra de Windows 11 y apertura nativa inmediata."""
     aplicar_ventana(dialogo)
-    animar_entrada(dialogo, desplazamiento=0, ms=140)

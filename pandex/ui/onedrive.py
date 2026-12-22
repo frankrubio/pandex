@@ -1,5 +1,8 @@
 """Configuración → OneDrive (solo Linux): conectar, abrir y quitar cuentas de OneDrive."""
 
+import html
+from pathlib import Path
+
 from PyQt6.QtCore import Qt, QThread, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
@@ -44,6 +47,24 @@ class _Hilo(QThread):
             self.fallo.emit(f"Algo salió mal: {exc}")
 
 
+class _HiloAccion(QThread):
+    listo = pyqtSignal(object)
+    fallo = pyqtSignal(str)
+
+    def __init__(self, fn):
+        super().__init__()
+        self._fn = fn
+
+    def run(self):
+        try:
+            self.listo.emit(self._fn())
+        except (onedrive.ErrorOneDrive, OSError) as exc:
+            self.fallo.emit(str(exc))
+        except Exception as exc:
+            log.exception("operación rclone falló")
+            self.fallo.emit(f"Algo salió mal: {exc}")
+
+
 class DialogoConexion(QDialog):
     """Mientras inicias sesión en el navegador. Se cierra sola al terminar."""
 
@@ -58,7 +79,7 @@ class DialogoConexion(QDialog):
         self.setWindowModality(Qt.WindowModality.WindowModal)
         self.cuenta = None
         self.error = None
-        self.texto = QLabel(f"<b>Conectando «{nombre}»</b><br>Abrí tu navegador: inicia sesión con tu "
+        self.texto = QLabel(f"<b>Conectando «{html.escape(str(nombre))}»</b><br>Abrí tu navegador: inicia sesión con tu "
                             f"cuenta de {proveedor} y pulsa <b>Aceptar</b> en el permiso. Cuando termines, "
                             "esta ventana se cierra sola.")
         self.texto.setWordWrap(True)
@@ -96,10 +117,11 @@ class DialogoConexion(QDialog):
         self.hilo.start()
 
     def _al_estado(self, mensaje):
-        self.texto.setText(f"<b>Conectando «{self._nombre}»</b><br>{mensaje}")
+        self.texto.setText(f"<b>Conectando «{html.escape(str(self._nombre))}»</b><br>{html.escape(str(mensaje))}")
 
     def _mostrar_enlace(self, url):
-        self.enlace.setText(f"¿No se abrió? <a href=\"{url}\">Abre este enlace</a>.")
+        url_esc = html.escape(str(url), quote=True)
+        self.enlace.setText(f"¿No se abrió? <a href=\"{url_esc}\">Abre este enlace</a>.")
         self.enlace.show()
         padre = self.parentWidget()
         if padre is not None:
@@ -356,44 +378,71 @@ class PaginaOneDrive(QWidget):
         dialogo.finished.connect(terminar)
         dialogo.open()
 
+    def _ejecutar_en_hilo(self, fn, al_terminar, al_fallar=None):
+        hilos = getattr(self, "_hilos_accion", None)
+        if hilos is None:
+            hilos = set()
+            self._hilos_accion = hilos
+        for b in (self.conectar, self.abrir, self.montar, self.cambiar_carpeta, self.quitar):
+            b.setEnabled(False)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        hilo = _HiloAccion(fn)
+        hilos.add(hilo)
+
+        def _fin():
+            QApplication.restoreOverrideCursor()
+            hilos.discard(hilo)
+            hilo.deleteLater()
+            self._habilitar()
+
+        hilo.listo.connect(lambda res: (_fin(), al_terminar(res)))
+        hilo.fallo.connect(lambda err: (_fin(), (al_fallar(err) if al_fallar else self._avisar(err, "error")), self.refrescar()))
+        hilo.start()
+
+    def closeEvent(self, evento):
+        for hilo in list(getattr(self, "_hilos_accion", ())):
+            if hilo.isRunning():
+                hilo.wait(2000)
+        super().closeEvent(evento)
+
     def _abrir(self):
         cuenta = self._elegida()
         if cuenta is None:
             return
         if not onedrive.montada(cuenta):
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            try:
-                onedrive.montar(cuenta)
-            except (onedrive.ErrorOneDrive, OSError) as exc:
-                self._avisar(str(exc), "error")
-                QApplication.restoreOverrideCursor()
+            def _listo(_res):
                 self.refrescar()
-                return
-            finally:
-                QApplication.restoreOverrideCursor()
-            self.refrescar()
+                QDesktopServices.openUrl(QUrl.fromLocalFile(cuenta.carpeta))
+
+            self._ejecutar_en_hilo(lambda: onedrive.montar(cuenta), _listo)
+            return
         QDesktopServices.openUrl(QUrl.fromLocalFile(cuenta.carpeta))
 
     def _montar(self):
         cuenta = self._elegida()
         if cuenta is None:
             return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            if onedrive.montada(cuenta):
+        estaba_montada = onedrive.montada(cuenta)
+
+        def _trabajo():
+            if estaba_montada:
                 onedrive.desmontar(cuenta)
-                if onedrive.montada(cuenta):
+                return ("desmontar", onedrive.montada(cuenta))
+            onedrive.montar(cuenta)
+            return ("montar", False)
+
+        def _listo(res):
+            accion, sigue_montada = res
+            if accion == "desmontar":
+                if sigue_montada:
                     self._avisar(f"No pude desmontar «{cuenta.nombre}» (¿hay un archivo abierto ahí?).", "error")
                 else:
                     self._avisar(f"✓ «{cuenta.nombre}» quedó desmontada.")
             else:
-                onedrive.montar(cuenta)
                 self._avisar(f"✓ «{cuenta.nombre}» está montada.")
-        except (onedrive.ErrorOneDrive, OSError) as exc:
-            self._avisar(str(exc), "error")
-        finally:
-            QApplication.restoreOverrideCursor()
-        self.refrescar()
+            self.refrescar()
+
+        self._ejecutar_en_hilo(_trabajo, _listo)
 
     def _cambiar_carpeta(self):
         cuenta = self._elegida()
@@ -424,12 +473,12 @@ class PaginaOneDrive(QWidget):
         r = QMessageBox.question(self, f"Quitar {etiqueta}", cuerpo)
         if r != QMessageBox.StandardButton.Yes:
             return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            onedrive.quitar(cuenta)
+        def _listo(_res):
             self._avisar(f"Desconecté «{cuenta.nombre}».")
-        except OSError as exc:
-            self._avisar(f"No pude quitarla: {exc}", "error")
-        finally:
-            QApplication.restoreOverrideCursor()
-        self.refrescar()
+            self.refrescar()
+
+        self._ejecutar_en_hilo(
+            lambda: onedrive.quitar(cuenta),
+            _listo,
+            al_fallar=lambda err: self._avisar(f"No pude quitarla: {err}", "error"),
+        )

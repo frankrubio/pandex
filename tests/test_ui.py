@@ -936,6 +936,51 @@ class EstiloAntigravityYTienda(unittest.TestCase):
         padre.deleteLater()
         dlg.deleteLater()
 
+    def test_actualizacion_escapa_html_filtra_enlaces_y_no_reinicia_doble(self):
+        from unittest import mock
+
+        from PyQt6.QtCore import QUrl
+
+        from pandex.ui.actualizacion import DialogoActualizacion
+
+        reinicios = []
+        dlg = DialogoActualizacion(lambda: reinicios.append(1), info={"hay_nueva": False, "local": "2.9.1"})
+        with mock.patch("pandex.ui.actualizacion.QDesktopServices.openUrl") as abrir:
+            dlg.novedades.anchorClicked.emit(QUrl("file:///etc/passwd"))
+            dlg.novedades.anchorClicked.emit(QUrl("javascript:alert(1)"))
+            abrir.assert_not_called()
+            dlg.novedades.anchorClicked.emit(QUrl("https://github.com/frankrubio/pandex"))
+            abrir.assert_called_once()
+        dlg._al_actualizar({"respaldo": "<img src=x onerror=alert(1)>"})
+        self.assertNotIn("<img", dlg.detalle.text())
+        self.assertIn("&lt;img", dlg.detalle.text())
+        dlg._reiniciar_ya()
+        dlg._reiniciar_ya()
+        self.assertEqual(len(reinicios), 1)
+        dlg.deleteLater()
+
+    def test_desinstalar_tiene_casilla_plugins_personales_y_calendario_usa_qdatetimeedit(self):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QDateTimeEdit
+
+        from pandex import desinstalar
+        from pandex.ui.configuracion import DialogoConfiguracion
+        from pandex.ui.desinstalar import DialogoDesinstalar
+
+        with mock.patch.object(desinstalar, "plan", return_value=[]) as plan:
+            dlg_d = DialogoDesinstalar()
+            self.assertFalse(dlg_d.borrar_personales.isChecked())
+            dlg_d.conservar.setChecked(False)
+            dlg_d.borrar_personales.setChecked(True)
+            self.assertTrue(plan.call_args.kwargs.get("borrar_personales"))
+            dlg_d.reject()
+
+        dlg_c = DialogoConfiguracion(self.config, [])
+        self.assertIsInstance(dlg_c.cal_inicio, QDateTimeEdit)
+        self.assertIsInstance(dlg_c.cal_fin, QDateTimeEdit)
+        dlg_c.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

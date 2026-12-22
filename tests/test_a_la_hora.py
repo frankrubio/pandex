@@ -187,6 +187,13 @@ class FuncionesOpcionales(unittest.TestCase):
         self.assertNotIn("playwright", basicos, "un solo motor de navegador: Selenium (ADR-0001)")
         self.assertIn("selenium==", basicos)
 
+    def test_disparadores_windows_rechazan_cron_invalido(self):
+        from pandex import despertador
+
+        for malo in ("99 25 * * *", "0 8 * * 5-2", "0 8 * * 9"):
+            with self.assertRaises(ValueError, msg=malo):
+                despertador.disparadores_windows({"sync_canvas": malo})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -63,7 +63,7 @@ def pintar(painter, lado, mini=None, ident=None):
         painter.drawRoundedRect(QRectF(2, 2, 96, 48), 24, 24)
 
     cara = personajes.cabeza(p.id) if p else None
-    if cara is not None and not cara.isNull():
+    if cara is not None and not cara.isNull() and cara.width() > 0 and cara.height() > 0:
         ancho = 90 if mini else 76
         alto = ancho * cara.height() / cara.width()
         if alto > ancho:  # caras altas: que entren a lo alto

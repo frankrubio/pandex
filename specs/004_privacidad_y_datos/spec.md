@@ -58,9 +58,9 @@ mensajes de Canvas.
 - *Entonces* ninguno aparece para subir.
 
 **PRI-05 · Reportar un error**
-- *Dado* un registro con `/home/frank/OneDrive - UTEC/…` y `https://utec.instructure.com`
+- *Dado* un registro con `/home/usuario/OneDrive - Universidad/…` y `https://miuni.instructure.com`
 - *Cuando* el usuario pulsa «Copiar para un issue»
-- *Entonces* el portapapeles tiene `~/OneDrive - UTEC/…` y `canvas`, y un aviso dice «Revisa
+- *Entonces* el portapapeles tiene `~/OneDrive - Universidad/…` y `canvas.ejemplo`, y un aviso dice «Revisa
   que no quede nada personal antes de pegarlo».
 
 **Error · Un PR agrega un `log` con la cookie**

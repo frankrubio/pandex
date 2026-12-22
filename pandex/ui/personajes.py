@@ -141,6 +141,8 @@ def tamano(ident, alto):
     if p is None:
         return max(24, int(alto)), max(24, int(alto))
     r = p.recorte
+    if r.width() <= 0 or r.height() <= 0:
+        return max(24, int(alto)), max(24, int(alto))
     return max(24, round(alto * r.width() / r.height())), max(24, int(alto))
 
 

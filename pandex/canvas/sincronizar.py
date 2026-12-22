@@ -39,7 +39,7 @@ from .destinos import (
 )
 from .estructura import Item, alias_curso, emparejar_cursos, items_de_modulos
 from .historial import Historial
-from .nombres import nombre_destino, normalizar, numero_de_semana
+from .nombres import limpiar_nombre, nombre_destino, normalizar, numero_de_semana
 
 TEMPORAL = DATOS / "descargas"
 HILOS_API = 6        # peticiones de lectura simultáneas a Canvas (como mínimo)
@@ -237,8 +237,8 @@ class Sincronizacion:
             return {"ok": False, "resumen": problema, "detalle": [problema]}
         if not self.raiz.is_dir():
             return {"ok": False,
-                    "resumen": "No encuentro tu carpeta de cursos. Configuración → Sincronizar Canvas → "
-                               "Reconectar carpeta de cursos.",
+                    "resumen": "No encuentro tu carpeta de cursos. Configuración → Tareas → "
+                               "Reconectar carpeta de cursos…",
                     "detalle": [f"no existe: {self.raiz}"]}
 
         # el calendario es opcional: solo lo necesitan los cursos en modo "lista"

@@ -85,7 +85,10 @@ class Mascota(QWidget):
             if self._visible_en_pantalla(punto):
                 self.move(punto)
                 return
-        area = QApplication.primaryScreen().availableGeometry()
+        pantalla = QApplication.primaryScreen()
+        if pantalla is None:
+            return
+        area = pantalla.availableGeometry()
         self.move(area.right() - self.width() - 40, area.bottom() - self.height() - 40)
 
     def _visible_en_pantalla(self, punto):
@@ -160,7 +163,10 @@ class Mascota(QWidget):
     def _colocar_globo(self):
         if not self.globo.isVisible():
             return
-        area = pantalla_de(self).availableGeometry()
+        pantalla = pantalla_de(self)
+        if pantalla is None:
+            return
+        area = pantalla.availableGeometry()
         x = self.x() + self.width() // 2 - self.globo.width() // 2
         y = self.y() - self.globo.height() + 4
         x = max(area.left() + 6, min(x, area.right() - self.globo.width() - 6))

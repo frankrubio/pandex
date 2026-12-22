@@ -44,15 +44,16 @@ class Task:
 
         problema = onedrive.asegurar(entrada["carpeta"])
         if problema:
-            return {"ok": False, "resumen": f"⚠ {problema}"}
+            return {"ok": False, "resumen": problema}
         def avance(n, total):
             si_cancelaron(ctx)  # entre archivos: al cancelar no queda un .zip a medias
             ctx.progreso(n, total)
 
         r = comprimir.comprimir(entrada["carpeta"], pdfs=entrada.get("pdfs", False), progreso=avance)
         ahorro = 100 - (r["despues"] * 100 // r["antes"]) if r["antes"] else 0
+        detalle_peso = f"{ahorro} % menos" if ahorro > 0 else "sin ahorro"
         resumen = (f"✓ {r['zip'].name}: {comprimir.tamano(r['antes'])} → {comprimir.tamano(r['despues'])} "
-                   f"({ahorro} % menos)")
+                   f"({detalle_peso})")
         if r["pdfs"]:
             resumen += f" · {r['pdfs']} PDF aligerado(s)"
         elif not comprimir.ghostscript():

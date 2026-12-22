@@ -4,6 +4,7 @@ La lógica está en ``pandex/desinstalar.py`` (la misma que usan ``desinstalar.s
 ``desinstalar.bat``). Al terminar, Pandex se cierra; la carpeta del proyecto se borra a mano.
 """
 
+import html
 import subprocess
 
 from PyQt6.QtWidgets import (
@@ -23,17 +24,24 @@ from .actualizacion import _Hilo
 
 
 def _borrar_venv_al_salir():
-    """En Windows el ``.venv`` está en uso mientras Pandex corre: lo borra cmd unos segundos después.
+    """En Windows el ``.venv`` está en uso mientras Pandex corre: lo borra PowerShell unos segundos después.
 
-    Espera con ``ping`` y no con ``timeout``: sin consola (DETACHED_PROCESS), ``timeout``
-    termina al instante y el ``.venv`` se borraría mientras Pandex aún lo usa.
+    Usa ``-EncodedCommand`` y ``-LiteralPath`` con comillas simples para evitar inyección de
+    metacaracteres en ``cmd.exe`` y esperar con ``Start-Sleep`` (no ``timeout``).
     """
+    import base64
+
     objetivos = [ruta for ruta in (RAIZ / ".venv", RAIZ / ".python") if ruta.exists()]
     if not objetivos:
         return
-    borrados = " & ".join(f'rmdir /s /q "{ruta}"' for ruta in objetivos)
+    borrados = "; ".join(
+        f"Remove-Item -LiteralPath '{str(ruta).replace(chr(39), chr(39) * 2)}' -Recurse -Force -ErrorAction SilentlyContinue"
+        for ruta in objetivos
+    )
+    script = f"Start-Sleep -Seconds 5; {borrados}"
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
     subprocess.Popen(
-        ["cmd", "/c", f"ping -n 6 127.0.0.1 >nul & {borrados}"],
+        ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
         creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0),
         close_fds=True,
     )
@@ -55,6 +63,9 @@ class DialogoDesinstalar(QDialog):
         self.conservar = QCheckBox("Conservar mi configuración (config.json) para reinstalar después")
         self.conservar.setChecked(True)
         self.conservar.toggled.connect(self._mostrar_lista)
+        self.borrar_personales = QCheckBox("Eliminar también mis plugins personales")
+        self.borrar_personales.setChecked(False)
+        self.borrar_personales.toggled.connect(self._mostrar_lista)
         self.lista = QTextBrowser()
         self.lista.setMinimumHeight(180)
 
@@ -75,6 +86,7 @@ class DialogoDesinstalar(QDialog):
         caja.addWidget(explicacion)
         caja.addWidget(self.lista, 1)
         caja.addWidget(self.conservar)
+        caja.addWidget(self.borrar_personales)
         caja.addSpacing(6)
         caja.addLayout(botones)
         self._mostrar_lista()
@@ -84,16 +96,21 @@ class DialogoDesinstalar(QDialog):
         tema.preparar_dialogo(self)
 
     def pasos(self):
-        # en Linux el .venv se puede borrar aunque esté en uso; en Windows lo borra cmd al salir
-        return desinstalar.plan(RAIZ, self.conservar.isChecked(), con_venv=not WINDOWS)
+        # en Linux el .venv se puede borrar aunque esté en uso; en Windows lo borra PowerShell al salir
+        return desinstalar.plan(
+            RAIZ,
+            self.conservar.isChecked(),
+            con_venv=not WINDOWS,
+            borrar_personales=self.borrar_personales.isChecked(),
+        )
 
     def _mostrar_lista(self, *_):
         partes = []
         for paso in self.pasos():
-            rutas = "".join(f"<br><small>{r}</small>" for r in paso.rutas)
-            partes.append(f"• {paso.nombre}{rutas}")
+            rutas = "".join(f"<br><small>{html.escape(str(r), quote=True)}</small>" for r in paso.rutas)
+            partes.append(f"• {html.escape(str(paso.nombre), quote=True)}{rutas}")
         if WINDOWS and (RAIZ / ".venv").exists():
-            partes.append(f"• Entorno de Python de Pandex (.venv)<br><small>{RAIZ / '.venv'}</small>")
+            partes.append(f"• Entorno de Python de Pandex (.venv)<br><small>{html.escape(str(RAIZ / '.venv'), quote=True)}</small>")
         self.lista.setHtml("<br>".join(partes) or "No encontré nada que quitar.")
 
     def _desinstalar(self):
@@ -101,6 +118,7 @@ class DialogoDesinstalar(QDialog):
         self.principal.setEnabled(False)
         self.cancelar.setEnabled(False)
         self.conservar.setEnabled(False)
+        self.borrar_personales.setEnabled(False)
         self.titulo.setText("Desinstalando…")
         self._hilo = _Hilo(lambda _aviso: desinstalar.ejecutar(pasos))
         self._hilo.listo.connect(self._al_desinstalar)
@@ -114,10 +132,10 @@ class DialogoDesinstalar(QDialog):
         lineas = []
         if quedan:
             lineas.append("No pude borrar (bórralo a mano):")
-            lineas += [f"• {r}" for r in quedan]
+            lineas += [f"• {html.escape(str(r), quote=True)}" for r in quedan]
         if error:
-            lineas.append(error)
-        lineas.append(desinstalar.como_borrar_la_carpeta(RAIZ))
+            lineas.append(html.escape(str(error), quote=True))
+        lineas.append(html.escape(str(desinstalar.como_borrar_la_carpeta(RAIZ)), quote=True))
         self.lista.setHtml("<br>".join(lineas))
         self.principal.setText("Cerrar Pandex")
         self.principal.setEnabled(True)

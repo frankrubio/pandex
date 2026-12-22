@@ -56,6 +56,8 @@ class Menu(unittest.TestCase):
         """IU-18: la función principal es la primera tarea del menú."""
         textos = self._textos(self._app())
         self.assertEqual(textos[textos.index("TAREAS") + 1], "Sincronizar Canvas")
+        self.assertNotIn("Descargar personajes (Codex Pets)…", textos)
+        self.assertFalse(any("Google Calendar" in t for t in textos))
 
     def test_configurar_canvas_no_aparece_en_menu(self):
         """Configurar Canvas vive en Configuración → Tareas, no en el menú rápido."""

@@ -5,6 +5,8 @@ mientras tanto. Nada se descarga hasta que pulsas «Actualizar ahora». Si hay u
 ofrece «Volver a la versión anterior» (spec 012).
 """
 
+import html
+
 from PyQt6.QtCore import Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
@@ -62,6 +64,8 @@ class DialogoActualizacion(QDialog):
         self._reiniciar = reiniciar
         self._hilo = None
         self._info = info
+        self._reiniciando = False
+        self._timer_reinicio = None
         self.setWindowTitle("Actualizar Pandex")
         self.setMinimumWidth(460)
 
@@ -78,7 +82,8 @@ class DialogoActualizacion(QDialog):
         self.barra.setFixedHeight(6)
 
         self.novedades = QTextBrowser()
-        self.novedades.setOpenExternalLinks(True)
+        self.novedades.setOpenLinks(False)
+        self.novedades.anchorClicked.connect(self._abrir_enlace)
         self.novedades.setMinimumHeight(170)
         self.novedades.hide()
 
@@ -166,15 +171,21 @@ class DialogoActualizacion(QDialog):
         self.titulo.setText("¡Listo!")
         texto = "Pandex se actualizó. Reinícialo para usar la versión nueva."
         if resultado.get("respaldo"):
-            texto += f"<br><small>Copia de lo reemplazado: {resultado['respaldo']}</small>"
+            texto += f"<br><small>Copia de lo reemplazado: {html.escape(str(resultado['respaldo']), quote=True)}</small>"
         self.detalle.setText(texto)
-        self.principal.clicked.disconnect()
+        try:
+            self.principal.clicked.disconnect()
+        except TypeError:
+            pass
         self.principal.setText("Reiniciar Pandex")
         self.principal.setEnabled(True)
         self.principal.clicked.connect(self._reiniciar_ya)
         # ya confirmaste: reinicia solo, y así se comprueba que la versión nueva abre (ACT-05)
         self.titulo.setText("¡Listo! Reiniciando…")
-        QTimer.singleShot(1500, self._reiniciar_ya)
+        self._timer_reinicio = QTimer(self)
+        self._timer_reinicio.setSingleShot(True)
+        self._timer_reinicio.timeout.connect(self._reiniciar_ya)
+        self._timer_reinicio.start(1500)
 
     def _volver(self):
         """ACT-04: con confirmación; aparta lo nuevo, no lo borra."""
@@ -206,7 +217,17 @@ class DialogoActualizacion(QDialog):
         self.principal.show()
         self.principal.clicked.connect(self._reiniciar_ya)
 
+    @staticmethod
+    def _abrir_enlace(url):
+        if url.scheme().lower() == "https":
+            QDesktopServices.openUrl(url)
+
     def _reiniciar_ya(self):
+        if self._reiniciando:
+            return
+        self._reiniciando = True
+        if self._timer_reinicio is not None and self._timer_reinicio.isActive():
+            self._timer_reinicio.stop()
         self.accept()
         self._reiniciar()
 
@@ -216,7 +237,7 @@ class DialogoActualizacion(QDialog):
         self.principal.setEnabled(True)
         self.volver.setEnabled(True)
         self.titulo.setText("No se pudo completar")
-        self.detalle.setText(f"<span style='color:{tema.hex_('error')}'>{mensaje}</span>")
+        self.detalle.setText(f"<span style='color:{tema.hex_('error')}'>{html.escape(str(mensaje), quote=True)}</span>")
 
     def reject(self):
         if self._hilo and self._hilo.isRunning() and not self.cerrar.isEnabled():

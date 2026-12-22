@@ -28,6 +28,16 @@ class SinConexion(CanvasError):
     """La red se cayó o Canvas no respondió a tiempo."""
 
 
+_LOCALES = frozenset({"127.0.0.1", "localhost"})
+_MAX_REDIRECCIONES = 8
+_MAX_PAGINAS = 200
+MAX_DESCARGA_BYTES = 2 * 1024 * 1024 * 1024
+
+
+def _es_local(host):
+    return host in _LOCALES
+
+
 def _meta(info):
     return {"nombre": info.get("display_name") or info.get("filename") or "",
             "tamano": info.get("size")}
@@ -51,42 +61,90 @@ class Canvas:
         if s is None:
             import requests  # al sincronizar, no al abrir Pandex (~17 MB menos en reposo)
 
+            host_base = red.host(self.base)
             s = requests.Session()
             s.headers["User-Agent"] = self._ua
             for c in self._cookies:
-                s.cookies.set(c["name"], c["value"], domain=c.get("domain"), path=c.get("path", "/"))
+                s.cookies.set(c["name"], c["value"], domain=c.get("domain") or host_base, path=c.get("path", "/"))
             self._local.s = s
         return s
 
     def _get(self, url, params=None, stream=False, timeout=(10, 60)):
-        """GET con reintentos si Canvas pide calma (límite de peticiones)."""
+        """GET con reintentos, HTTPS obligatorio y redirecciones seguras sin filtrar cookies."""
+        from urllib.parse import urljoin
+
         import requests  # se carga al sincronizar, no al abrir Pandex
-        try:  # PRI-04: solo a tu Canvas (las redirecciones de sus descargas las decide Canvas)
-            red.exigir(url, self._hosts, solo_https=False)
+
+        try:  # PRI-04: solo a tu Canvas al iniciar
+            red.exigir(url, self._hosts, solo_https=not _es_local(red.host(url)))
         except red.ErrorRed as exc:
             log.warning("%s", exc)
             raise CanvasError("Canvas mandó a otra dirección y no la sigo. Si se repite, mira «Ver registro».") \
                 from exc
-        for intento in range(4):
-            with self._cuenta:
-                self.pedidos += 1
-            try:
-                resp = self._sesion().get(url, params=params, stream=stream, timeout=timeout)
-            except requests.RequestException as exc:
-                raise SinConexion("Se cortó la conexión con Canvas") from exc
-            limitado = resp.status_code == 429 or (
-                resp.status_code == 403 and "rate limit" in resp.text[:300].lower()
-            )
-            if not limitado:
-                return resp
-            time.sleep(1.5 * (intento + 1))
-        return resp
+        actual = url
+        params_actual = params
+        externa = False
+        for _salto in range(_MAX_REDIRECCIONES + 1):
+            resp = None
+            for intento in range(4):
+                with self._cuenta:
+                    self.pedidos += 1
+                try:
+                    if externa:
+                        resp = requests.get(
+                            actual,
+                            headers={"User-Agent": self._ua},
+                            stream=stream,
+                            timeout=timeout,
+                            allow_redirects=False,
+                        )
+                    else:
+                        resp = self._sesion().get(
+                            actual,
+                            params=params_actual,
+                            stream=stream,
+                            timeout=timeout,
+                            allow_redirects=False,
+                        )
+                except requests.RequestException as exc:
+                    raise SinConexion("Se cortó la conexión con Canvas") from exc
+                limitado = resp.status_code == 429 or (
+                    resp.status_code == 403 and "rate limit" in resp.text[:300].lower()
+                )
+                if not limitado:
+                    break
+                time.sleep(1.5 * (intento + 1))
+            loc = (resp.headers or {}).get("Location") or (resp.headers or {}).get("location") or ""
+            if resp.status_code in (301, 302, 303, 307, 308) and loc:
+                siguiente = urljoin(actual, loc)
+                resp.close()
+                destino = red.host(siguiente)
+                if not destino or (not _es_local(destino) and not siguiente.lower().startswith("https://")):
+                    log.warning("redirección insegura bloqueada: %s", destino or siguiente)
+                    raise CanvasError("Canvas mandó a otra dirección insegura y no la sigo.")
+                if not stream:
+                    try:
+                        red.exigir(siguiente, self._hosts, solo_https=not _es_local(destino))
+                    except red.ErrorRed as exc:
+                        log.warning("%s", exc)
+                        raise CanvasError("Canvas mandó a otra dirección y no la sigo. Si se repite, mira «Ver registro».") \
+                            from exc
+                externa = externa or (destino not in self._hosts)
+                actual = siguiente
+                params_actual = None
+                continue
+            return resp
+        raise CanvasError("Demasiadas redirecciones al conectar con Canvas.")
 
     def api(self, ruta_o_url, params=None):
         """GET a ``/api/v1…``; junta todas las páginas si la respuesta es una lista."""
         url = ruta_o_url if ruta_o_url.startswith("http") else f"{self.base}/api/v1{ruta_o_url}"
         salida = []
+        paginas = 0
         while url:
+            paginas += 1
+            if paginas > _MAX_PAGINAS:
+                raise CanvasError("Canvas devolvió demasiadas páginas; se detuvo por seguridad.")
             resp = self._get(url, params=params)
             params = None  # la página "next" ya trae sus parámetros
             if resp.status_code != 200:
@@ -185,10 +243,17 @@ class Canvas:
             try:
                 with open(destino_tmp, "wb") as fh:
                     for trozo in resp.iter_content(1 << 16):
-                        fh.write(trozo)
                         escritos += len(trozo)
+                        if escritos > MAX_DESCARGA_BYTES:
+                            raise CanvasError("El archivo supera el tamaño máximo permitido (2 GB).")
+                        fh.write(trozo)
                         if parar is not None and parar():
                             raise Cancelada()
+            except CanvasError:
+                from pathlib import Path
+
+                Path(destino_tmp).unlink(missing_ok=True)
+                raise
             except requests.RequestException as exc:
                 raise SinConexion("Se cortó la conexión con Canvas") from exc
         if not escritos:
