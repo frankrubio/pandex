@@ -13,16 +13,28 @@ body:
     id: registro
     attributes:
       label: Registro
-      description: Clic derecho → Ver registro → «Solo avisos y errores». Pega aquí las líneas (revisa que no tengan datos personales).
+      description: Clic derecho → Ver registro → «Solo avisos y errores» → «Copiar para un issue». Pega aquí las líneas (revisa que no tengan datos personales).
       render: text
   - type: input
     id: version
     attributes:
       label: Versión
       description: Clic derecho → Configuración → Acerca de.
-      placeholder: "2.1.0"
+      placeholder: "2.10.0"
   - type: dropdown
-    id: windows
+    id: sistema
     attributes:
-      label: Windows
-      options: ["Windows 11", "Windows 10"]
+      label: Sistema operativo
+      options:
+        - "Windows 11"
+        - "Windows 10"
+        - "Linux (Debian / Ubuntu / Mint)"
+        - "Linux (Fedora)"
+        - "Linux (Arch / CachyOS / Manjaro)"
+        - "Linux (otra distribución)"
+  - type: input
+    id: distro
+    attributes:
+      label: Distribución de Linux (opcional)
+      description: Si usas Linux, indica cuál y tu escritorio (por ejemplo CachyOS KDE, Fedora 41 GNOME, Linux Mint 22).
+      placeholder: "CachyOS KDE"

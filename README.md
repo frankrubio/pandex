@@ -33,7 +33,7 @@ Es **un solo Pandex para Windows y Linux**: el mismo código; solo cambia el ins
 | Tu sistema | Qué haces |
 |---|---|
 | **Windows 10 u 11** | [Los pasos de abajo](#en-windows): doble clic en **`instalar.bat`**. |
-| **Linux** (Mint, Ubuntu…) | [docs/linux.md](docs/linux.md): `./instalar.sh`. |
+| **Linux** (Ubuntu/Mint/Debian, Fedora, Arch/CachyOS) | [docs/linux.md](docs/linux.md): `./instalar.sh` (detecta tu distro y te da los comandos exactos). |
 
 **¿Ya lo tienes instalado?** No lo descargues otra vez: usa **clic derecho → Buscar
 actualizaciones…**. Si igual instalas una copia en otra carpeta, el instalador trae tu

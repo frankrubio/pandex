@@ -23,6 +23,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from .. import linux_distro
 from ..log import get_logger
 from ..rutas import DATOS, NAVEGADORES, WINDOWS, carpeta_privada
 
@@ -42,8 +43,18 @@ PERFILES = {
     "edge": DATOS / "browser-profile-edge",
 }
 
+def comando_instalar_linux(nombre):
+    """Cómo instalar ``nombre`` en la familia de Linux actual (P2: sin sudo)."""
+    if nombre == "firefox":
+        return linux_distro.comando_instalar("firefox")
+    return {
+        "chrome": "descárgalo de google.com/chrome",
+        "edge": "descárgalo de microsoft.com/edge",
+    }.get(nombre, linux_distro.comando_instalar(nombre))
+
+
 INSTALAR_LINUX = {
-    "firefox": "sudo apt install firefox",
+    "firefox": comando_instalar_linux("firefox"),
     "chrome": "descárgalo de google.com/chrome",
     "edge": "descárgalo de microsoft.com/edge",
 }
@@ -172,7 +183,7 @@ def elegir(preferido="auto"):
         if ruta(nombre):
             return nombre
     raise SinInstalar("No encontré Firefox, Chrome ni Edge. Instala uno (en Linux: "
-                         f"{INSTALAR_LINUX['firefox']}) y vuelve a intentar.")
+                         f"{comando_instalar_linux('firefox')}) y vuelve a intentar.")
 
 
 def _snap(binario):
@@ -580,7 +591,7 @@ def abrir(nombre, headless):
     binario = ruta(nombre)
     if binario is None:
         raise SinInstalar(f"No encontré {NOMBRES[nombre]}."
-                             + ("" if WINDOWS else f" Instálalo ({INSTALAR_LINUX[nombre]}) o elige otro "
+                             + ("" if WINDOWS else f" Instálalo ({comando_instalar_linux(nombre)}) o elige otro "
                                 "en Configuración → Tareas → Sincronizar Canvas."))
     try:
         from selenium import webdriver

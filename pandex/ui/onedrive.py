@@ -159,7 +159,7 @@ class PaginaOneDrive(QWidget):
         ))
 
         self.falta = QLabel(f"<b>Falta rclone</b>, el programa que conecta OneDrive y Drive en Linux. "
-                            f"Instálalo en una terminal y vuelve aquí:<br><code>{onedrive.INSTALAR}</code>")
+                            f"Instálalo en una terminal y vuelve aquí:<br><code>{onedrive.comando_instalar()}</code>")
         self.falta.setWordWrap(True)
         self.falta.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         caja.addWidget(self.falta)

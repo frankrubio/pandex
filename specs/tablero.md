@@ -102,6 +102,7 @@ Estados: `libre` · `en curso (rama)` · `hecha` · `bloqueada (motivo)`
 | T014.1 | Adaptar Pandex a nombres en inglés (`Semester`, `Week`, `Course`, `Lecture`, `Laboratory`…) | 014 | — | hecha |
 | T015.1 | Descargas completas (Programación I), opción de repetidos por semana (AP), material adicional y Google Drive | 015 | — | hecha |
 | T018.1 | Reutilizar remotos activos de rclone en Linux (OneDrive y Google Drive) sin duplicar perfiles | 018 | — | hecha |
+| T019.1 | Instalación fácil y mensajes para las 3 familias de Linux (Debian/Ubuntu, Fedora y Arch) | 019 | — | hecha |
 
 ## Preguntas abiertas para Frank
 

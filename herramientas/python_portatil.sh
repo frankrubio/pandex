@@ -5,9 +5,18 @@
 # si lo descargado no coincide, no se usa.
 # Lo llama instalar.sh desde la carpeta de Pandex. Con PANDEX_PYTHON=portatil no pregunta.
 set -u
-FIJO="$(dirname "$0")/python_portatil.txt"
+DIR_HERRAMIENTAS="$(dirname "$0")"
+FIJO="$DIR_HERRAMIENTAS/python_portatil.txt"
 ARCHIVO=".python-descarga.tar.gz"
 NUEVO=".python-nuevo"
+
+if [ -f "$DIR_HERRAMIENTAS/distro_linux.sh" ]; then
+    # shellcheck source=herramientas/distro_linux.sh
+    source "$DIR_HERRAMIENTAS/distro_linux.sh"
+    pandex_detectar_distro
+else
+    PANDEX_FAMILIA="otra"
+fi
 
 MAQUINA="$(uname -m 2>/dev/null)"
 case "$MAQUINA" in
@@ -42,7 +51,11 @@ if command -v curl >/dev/null 2>&1; then
 elif command -v wget >/dev/null 2>&1; then
     wget -q --https-only -O "$ARCHIVO" "$URL"
 else
-    echo " Necesito curl o wget para descargar Python. Debian/Ubuntu: sudo apt install curl"
+    if command -v pandex_comando_instalar >/dev/null 2>&1; then
+        echo " Necesito curl o wget para descargar Python. Instálalo con: $(pandex_comando_instalar curl)"
+    else
+        echo " Necesito curl o wget para descargar Python. Instálalo con el gestor de paquetes de tu Linux."
+    fi
     exit 1
 fi || { echo " No pude descargar Python. Revisa tu conexión y vuelve a intentar."; exit 1; }
 

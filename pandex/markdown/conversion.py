@@ -136,18 +136,20 @@ class _OcrBase:
 class OcrTesseract(_OcrBase):
     """El OCR de Linux/macOS: el programa ``tesseract``, si está instalado. Local y gratis.
 
-    Instalarlo (Debian/Ubuntu): ``sudo apt install tesseract-ocr tesseract-ocr-spa``.
+    El comando sugerido se adapta a la familia de Linux (Debian/Ubuntu, Fedora o Arch).
     """
 
     nombre = "Tesseract"
     PREFERIDOS = ("spa", "eng")
 
     def __init__(self, max_paginas=60):
+        from .. import linux_distro
+
         self.max_paginas = max_paginas
         self.exe = shutil.which("tesseract")
         if self.exe is None:
-            self.motivo = ("Tesseract no está instalado "
-                           "(sudo apt install tesseract-ocr tesseract-ocr-spa)")
+            self.motivo = (f"Tesseract no está instalado "
+                           f"({linux_distro.comando_instalar('tesseract')})")
             return
         try:
             salida = subprocess.run([self.exe, "--list-langs"], capture_output=True, text=True,
@@ -157,8 +159,8 @@ class OcrTesseract(_OcrBase):
         idiomas = [i for i in self.PREFERIDOS if i in salida]
         if not idiomas:
             self.exe = None
-            self.motivo = ("Tesseract no tiene el idioma español ni inglés "
-                           "(sudo apt install tesseract-ocr-spa)")
+            self.motivo = (f"Tesseract no tiene el idioma español ni inglés "
+                           f"({linux_distro.comando_instalar('tesseract_spa')})")
         else:
             self.idioma = "+".join(idiomas)
 

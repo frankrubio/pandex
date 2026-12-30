@@ -32,6 +32,7 @@ devuelven.
 | `pandex/limpieza.py` | «Liberar espacio»: lo que sobra y cuánto pesa. Lo de Pandex (paquetes huérfanos, respaldos de más) se limpia solo al estrenar una versión; lo de fuera (cachés viejas, otras copias de Pandex) se pregunta en `ui/limpieza.py`. |
 | `pandex/paquetes.py` | Todo `pip` pasa por aquí: sin caché ni `.pyc` de sobra; `huerfanos()` dice qué paquetes ya no pide nadie (se quitan al actualizar). |
 | `pandex/onedrive.py` | Solo fuera de Windows (Linux): adapta en modo solo lectura remotos activos y carpetas reales del `rclone` del usuario (`onedrive` y `drive`) sin duplicar perfiles ni montarlos al arrancar, o conecta cuentas propias; `asegurar()` monta bajo demanda solo cuando una tarea usa esa carpeta. La pantalla está en `pandex/ui/onedrive.py`. |
+| `pandex/linux_distro.py` | Detecta la familia de distribución Linux (`debian`, `fedora`, `arch` u `otra`) desde `/etc/os-release` y `PATH` sin usar `sudo`, para mostrar los comandos exactos de instalación (spec 019). |
 | `pandex/accesos.py` | Accesos directos de Windows (Escritorio y arranque) y su ícono. |
 | `pandex/horas.py` | Horas y fechas para el usuario, en formato de 12 horas (*7:05 p. m.*). |
 | `pandex/personaje_nuevo.py` | «Añadir personaje…»: convierte una imagen o un GIF en un personaje (Pillow, solo al usarlo). |
