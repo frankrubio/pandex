@@ -1,51 +1,69 @@
 # Pandex en Linux
 
-Funciona igual que en Windows. Las diferencias: OneDrive se conecta desde Pandex y el OCR usa Tesseract.
+Funciona igual que en Windows, en las **tres familias principales de Linux**:
+**Debian/Ubuntu/Mint**, **Fedora** y **Arch/CachyOS**. Las únicas diferencias con Windows son que
+OneDrive y Google Drive se conectan con `rclone` y el OCR usa Tesseract.
+
+`instalar.sh` detecta automáticamente tu distribución (sin `sudo` ni cambios globales en tu
+sistema) y te muestra el comando exacto si falta alguna librería del sistema.
 
 ## Instalar (una sola vez)
 
-Todo se hace en la **Terminal** (en Linux Mint: menú → Terminal, o `Ctrl+Alt+T`). Cuando abre, ya
-estás en tu carpeta personal (`~`, es decir `/home/tu-usuario`). Copia y pega cada bloque.
+Todo se hace en la **Terminal** (`Ctrl+Alt+T`, o desde tu menú de aplicaciones). Cuando abre, ya
+estás en tu carpeta personal (`~`, es decir `/home/tu-usuario`). Copia y pega los bloques de tu
+familia de Linux.
 
 **¿Ya lo tienes?** Si `ls ~/pandex/main.py` lo encuentra, no lo descargues otra vez: actualízalo
 con clic derecho → **Buscar actualizaciones…** (o `cd ~/pandex && git pull`).
 
-**1. Programas del sistema** (pide tu contraseña; da igual en qué carpeta estés):
+### 1. Programas del sistema (según tu Linux)
 
-```bash
-sudo apt install python3-venv git libxcb-cursor0 rclone fuse3
-```
+Pide tu contraseña; da igual en qué carpeta estés. `rclone` y `fuse3` son solo para OneDrive y
+Google Drive: si no los vas a usar, puedes quitarlos del comando.
 
-`rclone` y `fuse3` son para OneDrive; si no lo vas a usar, puedes quitarlos del comando.
+| Familia de Linux | Ejemplos | Comando |
+|---|---|---|
+| **Debian / Ubuntu** (`apt`) | Ubuntu, Linux Mint, Debian, Pop!_OS, Zorin, LMDE | `sudo apt install python3-venv git libxcb-cursor0 rclone fuse3` |
+| **Fedora** (`dnf`) | Fedora Workstation/KDE, Nobara, Rocky, AlmaLinux | `sudo dnf install python3 git xcb-util-cursor rclone fuse3` |
+| **Arch** (`pacman`) | Arch Linux, CachyOS, Manjaro, EndeavourOS, Garuda | `sudo pacman -S --needed python git xcb-util-cursor rclone fuse3` |
 
-¿Tu Linux trae un Python menor que 3.12 (Ubuntu 22.04, Mint 21, Debian 12)? `instalar.sh` te
-ofrece bajar uno solo para Pandex (unos 105 MB en `~/pandex/.python`, sin `sudo`), comprobado con
-su huella SHA-256.
+- **Ubuntu 22.04, Linux Mint 21 o Debian 12 (Python menor que 3.12):** `instalar.sh` te ofrece
+  bajar un Python solo para Pandex (unos 105 MB en `~/pandex/.python`, sin `sudo`), comprobado
+  con su huella SHA-256.
+- **Fedora Atomic (Silverblue, Kinoite, Bazzite):** usa `rpm-ostree install` con los paquetes de
+  Fedora, o instala Pandex dentro de un contenedor Toolbx/Distrobox.
 
-**2. Descargar Pandex** (se crea la carpeta `~/pandex`):
+### 2. Descargar Pandex (se crea la carpeta `~/pandex`)
 
 ```bash
 cd ~
 git clone https://github.com/frankrubio/pandex.git
 ```
 
-Sí, conviene tener el repositorio **clonado con git**: así «Buscar actualizaciones…» se actualiza
-con un clic. ¿Prefieres sin git? Descarga el ZIP (**Code → Download ZIP**) y extráelo en tu carpeta
-personal; luego renombra la carpeta `pandex-main` a `pandex`. También se actualiza solo.
-Elige **una** de las dos formas: con las dos te quedan dos copias (`~/pandex` y `~/pandex-main`).
+Conviene clonarlo con `git`: así «Buscar actualizaciones…» actualiza con un clic. ¿Prefieres sin
+`git`? Descarga el ZIP (**Code → Download ZIP**), extráelo en tu carpeta personal y renombra
+`pandex-main` a `pandex`. También se actualiza solo. Elige **una** de las dos formas para no
+quedarte con dos copias (`~/pandex` y `~/pandex-main`).
 
-**3. Instalar** (siempre dentro de la carpeta de Pandex):
+### 3. Instalar (dentro de la carpeta de Pandex)
 
 ```bash
 cd ~/pandex
 ./instalar.sh
 ```
 
-Te pregunta si quieres **«Convertir a Markdown»** (unos 200 MB más). Si no lo usas, responde `n`:
-Pandex queda mucho más liviano y no aparece en el menú. Lo puedes añadir cuando quieras desde
-**Configuración → Tareas → Instalar**.
+Si primero quieres ver qué tiene o qué le falta a tu sistema **sin instalar nada**, ejecuta:
 
-Al final queda **Pandex** en el menú de aplicaciones y en el Escritorio.
+```bash
+./instalar.sh --revisar
+```
+
+Al instalar, te pregunta si quieres **«Convertir a Markdown»** (unos 280 MB más). Si no lo usas,
+responde `n`: Pandex queda mucho más liviano y esa opción no aparece en el menú. Puedes añadirla
+cuando quieras desde **Configuración → Tareas → Instalar**.
+
+Al final queda **Pandex** en el menú de aplicaciones y en el Escritorio, y si falta algún programa
+del sistema te muestra el comando exacto para tu distribución.
 
 ## Abrirlo
 
@@ -56,19 +74,20 @@ cd ~/pandex
 .venv/bin/python main.py
 ```
 
-La primera vez te guía para conectar tu Canvas: se abre **tu navegador** (el predeterminado: Firefox, Chrome o Edge) con una ventana aparte
-(perfil propio de Pandex: no toca tus pestañas ni tus contraseñas) para que inicies sesión.
+La primera vez te guía para conectar tu Canvas: se abre **tu navegador** (el predeterminado:
+Firefox, Chrome o Edge) en una ventana aparte con perfil propio de Pandex (no toca tus pestañas
+ni tus contraseñas) para que inicies sesión.
 
 ## Dónde queda
 
-Pandex no tiene paquete `.deb`, AppImage ni `pip install`: es solo la carpeta `~/pandex` con su
-propio Python dentro (`.venv`). No usa `sudo` ni instala nada fuera de estos lugares:
+Pandex no usa `.deb`, `.rpm`, AUR, Flatpak ni `pip install` global: es solo la carpeta `~/pandex`
+con su propio entorno virtual (`.venv`). Nunca pide `sudo` ni instala nada fuera de estos lugares:
 
 | Qué | Dónde |
 |---|---|
 | Pandex, su Python, tu configuración y el registro | `~/pandex/` (`.venv/`, `config.json`, `logs/`; `.python/` si el instalador bajó un Python) |
 | Acceso en el menú de aplicaciones | `~/.local/share/applications/pandex.desktop` |
-| Acceso en el Escritorio | `~/Escritorio/pandex.desktop` |
+| Acceso en el Escritorio | `~/Escritorio/pandex.desktop` (o `~/Desktop/pandex.desktop`) |
 | Arrancar al iniciar sesión (si lo activas) | `~/.config/autostart/pandex.desktop` |
 | Abrirse sola a su hora (si lo activas) | `~/.config/systemd/user/pandex.service` y `pandex.timer` |
 | Tu sesión de Canvas e historial | `~/.local/share/Pandex/` |
@@ -79,11 +98,11 @@ propio Python dentro (`.venv`). No usa `sudo` ni instala nada fuera de estos lug
 ## Que corra a su hora y se cierre
 
 **Configuración → Comportamiento → «Cerrarse, y abrirse sola a la hora de sus tareas».** Eliges las
-horas en **Tareas** (o en «Configurar Canvas…»). A esa hora el sistema abre a Pandex, hace la
-tarea, y se cierra: el resto del día no ocupa memoria. Si a esa hora la PC estaba **apagada o
+horas en **Tareas** (o en «Configurar Canvas…»). A esa hora el sistema abre Pandex, hace la tarea
+y se cierra: el resto del día no ocupa memoria. Si a esa hora la PC estaba **apagada o
 suspendida**, la hace apenas la prendas.
 
-Funciona con un temporizador de systemd de tu usuario. Para ver cuándo toca:
+Funciona con un temporizador de `systemd` de tu usuario. Para ver cuándo toca:
 
 ```bash
 systemctl --user list-timers pandex.timer
@@ -92,7 +111,7 @@ systemctl --user list-timers pandex.timer
 Con «Quedarse en el escritorio» (lo de siempre) también se pone al día: lo que se perdió con la
 PC apagada se hace al abrir Pandex.
 
-## Lo que cambia
+## Lo que cambia frente a Windows
 
 | | Windows | Linux |
 |---|---|---|
@@ -101,54 +120,60 @@ PC apagada se hace al abrir Pandex.
 | Arrancar con el sistema | Carpeta *Inicio* | `~/.config/autostart` |
 | A su hora con la PC apagada | Programador de tareas | temporizador de systemd |
 | OCR de PDFs escaneados | El de Windows | Tesseract (opcional) |
-| OneDrive | La app de OneDrive | rclone, desde Configuración → OneDrive |
+| OneDrive y Google Drive | La app del servicio | `rclone`, desde Configuración → OneDrive y Drive |
 
-## OneDrive
+## OneDrive y Google Drive
 
-Microsoft no tiene app de OneDrive para Linux. Pandex lo conecta con **rclone**, un programa
-libre que pone tu OneDrive como una carpeta más:
+En Linux, Pandex conecta OneDrive y Google Drive con **rclone**, un programa libre que los deja
+como una carpeta más. Si ya usas `rclone` en tu PC, Pandex detecta tus cuentas activas en modo
+solo lectura para reutilizarlas sin duplicar perfiles ni contraseñas.
 
-1. Instala rclone una vez: `sudo apt install rclone fuse3`.
-2. En Pandex: **Configuración → OneDrive → Conectar una cuenta…** Ponle un nombre («UTEC»,
-   «Personal») e inicia sesión en la página de Microsoft que se abre. Pandex nunca ve tu contraseña.
-3. Aparece la carpeta: la cuenta personal en `~/OneDrive` y las demás en `~/OneDrive - Nombre`
-   (igual que en Windows). Puedes conectar las dos.
-4. En **Configurar Canvas…** elige una carpeta dentro de esa. Desde ahí Pandex baja, ordena y
-   convierte a Markdown directo en tu OneDrive; lo que guarda se sube solo, en segundo plano.
+1. Instala `rclone` y `fuse3` una sola vez:
+   - **Debian / Ubuntu / Mint:** `sudo apt install rclone fuse3`
+   - **Fedora:** `sudo dnf install rclone fuse3`
+   - **Arch / CachyOS / Manjaro:** `sudo pacman -S --needed rclone fuse3`
+2. En Pandex: **Configuración → OneDrive y Drive**. Elige una cuenta ya detectada en tu `rclone`,
+   o pulsa **Conectar nueva…**, ponle un nombre («UTEC», «Personal») e inicia sesión en tu
+   navegador. Pandex nunca ve tu contraseña.
+3. En **Configurar Canvas…** elige una carpeta dentro de esa nube. Pandex baja, ordena y
+   convierte a Markdown ahí; lo que guarda se sube solo en segundo plano.
 
-Al abrir Pandex se vuelven a conectar solas. Si tu OneDrive no está disponible (sin internet,
-sesión caducada), Pandex **no sincroniza Canvas** y te avisa, para no dejar archivos en tu PC
-creyendo que están en la nube.
+Si tu nube no está disponible (sin internet o sesión caducada), Pandex **no sincroniza Canvas** y
+te avisa, para no dejar archivos locales creyendo que están en la nube.
 
-- *"Necesitas la aprobación de un administrador"* al iniciar sesión: tu universidad no deja usar
+- *"Necesitas la aprobación de un administrador"* al iniciar sesión: tu universidad no permite
   apps externas con esa cuenta. Usa tu cuenta personal o pide acceso a TI.
-- *"Tu sesión de OneDrive caducó"*: Configuración → OneDrive → **Quitar** y conéctala de nuevo.
-- La carpeta se ve vacía: **Volver a abrir** en la misma pantalla.
-- Si conectar falla aunque iniciaste sesión bien, tu rclone puede ser viejo (el de `apt` en Mint 22
-  es la 1.60). Instala el más nuevo con el método oficial: `sudo -v ; curl https://rclone.org/install.sh | sudo bash`.
+- *"Tu sesión caducó"*: Configuración → OneDrive y Drive → **Quitar** y conéctala de nuevo.
+- La carpeta se ve vacía: pulsa **Montar** o **Volver a abrir** en la misma pantalla.
+- En Debian/Ubuntu/Mint antiguos, si conectar falla aunque iniciaste sesión bien, tu `rclone` de
+  `apt` puede ser viejo (en Mint 22 es la 1.60). Puedes instalar el oficial con:
+  `sudo -v ; curl https://rclone.org/install.sh | sudo bash`.
 - Antes de apagar la PC justo después de sincronizar, espera un minuto: si no, lo pendiente se
   sube la próxima vez que abras Pandex.
 
-## OCR (opcional)
+## Opcionales: OCR y aligerar PDFs
 
-Solo si instalaste «Convertir a Markdown», y solo para PDFs escaneados o imágenes. Sin él, Pandex convierte todo lo demás y avisa
-cuáles quedaron sin texto.
+- **OCR (Tesseract):** solo si instalaste «Convertir a Markdown», y solo para PDFs escaneados o
+  imágenes. Sin él, Pandex convierte todo lo demás y avisa cuáles quedaron sin texto.
+- **Ghostscript:** aligera los PDF al usar «Comprimir carpeta» (sin tocar los originales).
 
-```bash
-sudo apt install tesseract-ocr tesseract-ocr-spa
-```
+| Familia de Linux | OCR (Tesseract + español) | Aligerar PDFs (Ghostscript) |
+|---|---|---|
+| **Debian / Ubuntu / Mint** | `sudo apt install tesseract-ocr tesseract-ocr-spa` | `sudo apt install ghostscript` |
+| **Fedora** | `sudo dnf install tesseract tesseract-langpack-spa` | `sudo dnf install ghostscript` |
+| **Arch / CachyOS / Manjaro** | `sudo pacman -S --needed tesseract tesseract-data-spa tesseract-data-eng` | `sudo pacman -S --needed ghostscript` |
 
 ## Si algo falla
 
 | Qué pasa | Qué hacer |
 |---|---|
-| No abre y dice algo de `xcb` o `libxcb-cursor` | `sudo apt install libxcb-cursor0` |
-| *"No encontré Firefox"* (u otro) | `sudo apt install firefox`, o elige otro navegador en Configuración → Tareas → Sincronizar Canvas. |
+| No abre y dice algo de `xcb` o `libxcb-cursor` | Debian/Ubuntu/Mint: `sudo apt install libxcb-cursor0` · Fedora: `sudo dnf install xcb-util-cursor` · Arch/CachyOS: `sudo pacman -S --needed xcb-util-cursor` |
+| *"No encontré Firefox"* (u otro navegador) | Debian/Ubuntu/Mint: `sudo apt install firefox` · Fedora: `sudo dnf install firefox` · Arch/CachyOS: `sudo pacman -S --needed firefox`, o elige otro navegador en Configuración → Tareas → Sincronizar Canvas. |
 | *"No pude abrir Firefox"* la primera vez | Pandex descarga el driver de tu navegador (3 a 15 MB) la primera vez: revisa tu internet. Si sigue, pásale a quien te ayude el mensaje de «Ver registro». |
-| No veo el ícono junto al reloj (GNOME) | GNOME no muestra íconos de bandeja por defecto. Instala la extensión *AppIndicator and KStatusNotifierItem Support*. Mientras tanto, clic derecho sobre la mascota abre el mismo menú. |
-| El acceso del Escritorio dice "no confiable" | Clic derecho sobre el ícono → **Permitir lanzar**. |
+| No veo el ícono junto al reloj (GNOME en Ubuntu/Fedora) | GNOME no muestra íconos de bandeja por defecto. Instala la extensión *AppIndicator and KStatusNotifierItem Support*. Mientras tanto, clic derecho sobre la mascota abre el mismo menú. |
+| El acceso del Escritorio dice "no confiable" (GNOME / KDE) | En GNOME/Cinnamon: clic derecho → **Permitir lanzar**. En KDE Plasma (CachyOS / Fedora KDE): pulsa **Continuar** la primera vez. |
 | No se abre sola a su hora | `systemctl --user list-timers pandex.timer` debe mostrarlo. Si no, vuelve a guardar en Configuración → Comportamiento. |
-| Quiero probar en Wayland puro | `QT_QPA_PLATFORM=wayland .venv/bin/python main.py`. Ahí el sistema no deja que la mascota se mueva ni quede siempre encima; por eso Pandex usa XWayland por defecto. |
+| Uso Wayland puro (KDE, GNOME, Hyprland, Sway) | Pandex usa XWayland (`xcb`) cuando está activo para que la mascota pueda moverse y quedar siempre encima. Si no tienes XWayland, abre en Wayland nativo (ahí el compositor puede limitar moverla). Puedes forzarlo con `QT_QPA_PLATFORM=wayland .venv/bin/python main.py`. |
 
 ## Para programadores
 

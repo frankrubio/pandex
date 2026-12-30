@@ -323,10 +323,22 @@ class Conectar(ConDatosTemporales):
         montar.assert_called_once()
 
     def test_sin_rclone_dice_como_instalarlo(self):
-        with mock.patch.object(od, "disponible", return_value=False), \
-                self.assertRaises(od.ErrorOneDrive) as error:
-            od.Conexion("UTEC").ejecutar()
-        self.assertIn("apt install rclone", str(error.exception))
+        from pandex import linux_distro
+
+        for familia, esperado in (
+            ("debian", "sudo apt install rclone fuse3"),
+            ("fedora", "sudo dnf install rclone fuse3"),
+            ("arch", "sudo pacman -S --needed rclone fuse3"),
+            ("otra", "rclone"),
+        ):
+            with self.subTest(familia=familia), \
+                    mock.patch.object(linux_distro, "detectar", return_value=linux_distro.InfoDistro(familia, "Linux")), \
+                    mock.patch.object(od, "disponible", return_value=False), \
+                    self.assertRaises(od.ErrorOneDrive) as error:
+                od.Conexion("UTEC").ejecutar()
+            self.assertIn(esperado, str(error.exception))
+            if familia == "otra":
+                self.assertNotIn("apt install", str(error.exception))
 
 
 class RemotosDeUsuario(ConDatosTemporales):

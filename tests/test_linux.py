@@ -11,7 +11,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from pandex import accesos, despertador
+from pandex import accesos, despertador, linux_distro
+from pandex.canvas import navegador
 from pandex.markdown import conversion
 
 
@@ -185,10 +186,22 @@ class UnaSolaCopiaEnWindows(unittest.TestCase):
 
 class OcrConTesseract(unittest.TestCase):
     def test_sin_tesseract_avisa_como_instalarlo(self):
-        with mock.patch.object(conversion.shutil, "which", return_value=None):
-            ocr = conversion.OcrTesseract()
-        self.assertFalse(ocr.disponible)
-        self.assertIn("apt install tesseract-ocr", ocr.motivo)
+        """DIS-04: el aviso de Tesseract usa el gestor de paquetes de la familia Linux."""
+        casos = [
+            ("debian", "sudo apt install tesseract-ocr tesseract-ocr-spa"),
+            ("fedora", "sudo dnf install tesseract tesseract-langpack-spa"),
+            ("arch", "sudo pacman -S --needed tesseract tesseract-data-spa tesseract-data-eng"),
+            ("otra", "tesseract"),
+        ]
+        for familia, esperado in casos:
+            with self.subTest(familia=familia), \
+                    mock.patch.object(linux_distro, "detectar", return_value=linux_distro.InfoDistro(familia, "Linux")), \
+                    mock.patch.object(conversion.shutil, "which", return_value=None):
+                ocr = conversion.OcrTesseract()
+                self.assertFalse(ocr.disponible)
+                self.assertIn(esperado, ocr.motivo)
+                if familia == "otra":
+                    self.assertNotIn("apt install", ocr.motivo)
 
     def test_usa_espanol_e_ingles_si_estan(self):
         listado = mock.Mock(stdout="List of available languages (3):\neng\nspa\nosd\n")
@@ -200,14 +213,120 @@ class OcrConTesseract(unittest.TestCase):
 
     def test_sin_esos_idiomas_no_queda_disponible(self):
         listado = mock.Mock(stdout="List of available languages (1):\nosd\n")
-        with mock.patch.object(conversion.shutil, "which", return_value="/usr/bin/tesseract"), \
-                mock.patch.object(conversion.subprocess, "run", return_value=listado):
-            self.assertFalse(conversion.OcrTesseract().disponible)
+        casos = [
+            ("debian", "sudo apt install tesseract-ocr-spa"),
+            ("fedora", "sudo dnf install tesseract-langpack-spa"),
+            ("arch", "sudo pacman -S --needed tesseract-data-spa"),
+        ]
+        for familia, esperado in casos:
+            with self.subTest(familia=familia), \
+                    mock.patch.object(linux_distro, "detectar", return_value=linux_distro.InfoDistro(familia, "Linux")), \
+                    mock.patch.object(conversion.shutil, "which", return_value="/usr/bin/tesseract"), \
+                    mock.patch.object(conversion.subprocess, "run", return_value=listado):
+                ocr = conversion.OcrTesseract()
+                self.assertFalse(ocr.disponible)
+                self.assertIn(esperado, ocr.motivo)
 
     def test_crear_ocr_elige_segun_el_sistema(self):
         with mock.patch.object(conversion.sys, "platform", "linux"), \
                 mock.patch.object(conversion.shutil, "which", return_value=None):
             self.assertIsInstance(conversion.crear_ocr(), conversion.OcrTesseract)
+
+
+class FamiliasLinux(unittest.TestCase):
+    """DIS-01, DIS-02 y DIS-04: detección de las 3 familias (Debian/Ubuntu, Fedora, Arch) sin sudo."""
+
+    def _os_release(self, texto):
+        tmp = Path(tempfile.mkdtemp(prefix="pandex-distro-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        ruta = tmp / "os-release"
+        ruta.write_text(texto, encoding="utf-8")
+        return ruta
+
+    def test_detecta_las_tres_familias_desde_os_release(self):
+        casos = [
+            ('NAME="Linux Mint"\nID=linuxmint\nID_LIKE="ubuntu debian"\n', "debian", "Linux Mint"),
+            ('PRETTY_NAME="Ubuntu 24.04.1 LTS"\nID=ubuntu\nID_LIKE=debian\n', "debian", "Ubuntu 24.04.1 LTS"),
+            ('PRETTY_NAME="Fedora Linux 41 (Workstation Edition)"\nID=fedora\n', "fedora", "Fedora Linux 41 (Workstation Edition)"),
+            ('PRETTY_NAME="Nobara Linux 41"\nID=nobara\nID_LIKE=fedora\n', "fedora", "Nobara Linux 41"),
+            ('PRETTY_NAME="CachyOS"\nID=cachyos\nID_LIKE=arch\n', "arch", "CachyOS"),
+            ('PRETTY_NAME="Arch Linux"\nID=arch\n', "arch", "Arch Linux"),
+            ('PRETTY_NAME="Manjaro Linux"\nID=manjaro\nID_LIKE=arch\n', "arch", "Manjaro Linux"),
+        ]
+        for contenido, familia_esperada, nombre_esperado in casos:
+            with self.subTest(distro=nombre_esperado):
+                info = linux_distro.detectar(os_release=self._os_release(contenido), gestores=())
+                self.assertEqual(info.familia, familia_esperada)
+                self.assertEqual(info.nombre, nombre_esperado)
+
+    def test_respaldo_por_gestor_de_paquetes_y_distro_desconocida(self):
+        vacio = self._os_release('PRETTY_NAME="Mi Linux"\nID=milinux\n')
+        self.assertEqual(linux_distro.detectar(os_release=vacio, gestores=("pacman",)).familia, "arch")
+        self.assertEqual(linux_distro.detectar(os_release=vacio, gestores=("dnf5",)).familia, "fedora")
+        self.assertEqual(linux_distro.detectar(os_release=vacio, gestores=("apt-get",)).familia, "debian")
+        otra = linux_distro.detectar(os_release=self._os_release('PRETTY_NAME="openSUSE Tumbleweed"\nID=opensuse-tumbleweed\n'),
+                                     gestores=())
+        self.assertEqual(otra.familia, "otra")
+        self.assertNotIn("apt install", linux_distro.comando_instalar("rclone", familia="otra"))
+        self.assertIn("rclone", linux_distro.comando_instalar("rclone", familia="otra"))
+
+    def test_agrupa_varios_paquetes_sin_duplicados(self):
+        self.assertEqual(
+            linux_distro.comando_paquetes(["xcb_cursor", "rclone", "rclone", "firefox"], familia="arch"),
+            "sudo pacman -S --needed xcb-util-cursor rclone fuse3 firefox",
+        )
+        self.assertEqual(
+            linux_distro.comando_paquetes(["venv", "xcb_cursor", "rclone"], familia="fedora"),
+            "sudo dnf install python3 xcb-util-cursor rclone fuse3",
+        )
+        self.assertEqual(
+            linux_distro.comando_paquetes(["venv", "xcb_cursor", "rclone"], familia="debian"),
+            "sudo apt install python3-venv libxcb-cursor0 rclone fuse3",
+        )
+
+    def test_navegador_usa_el_gestor_de_la_familia_en_linux(self):
+        for familia, esperado in (
+            ("debian", "sudo apt install firefox"),
+            ("fedora", "sudo dnf install firefox"),
+            ("arch", "sudo pacman -S --needed firefox"),
+        ):
+            with self.subTest(familia=familia), \
+                    mock.patch.object(linux_distro, "detectar", return_value=linux_distro.InfoDistro(familia, "Linux")), \
+                    mock.patch.object(navegador, "WINDOWS", False), \
+                    mock.patch.object(navegador, "ruta", return_value=None), \
+                    mock.patch.object(navegador, "recordado", return_value=None), \
+                    mock.patch.object(navegador, "predeterminado", return_value=None):
+                with self.assertRaises(navegador.SinInstalar) as error:
+                    navegador.elegir("auto")
+                self.assertIn(esperado, str(error.exception))
+
+
+class PrepararLinux(unittest.TestCase):
+    """DIS-05: XWayland cuando hay DISPLAY, Wayland nativo si no hay DISPLAY, offscreen sin pantalla."""
+
+    def _correr(self, entorno):
+        import main as entrada
+
+        limpio = dict(entorno)
+        with mock.patch.object(entrada.sys, "platform", "linux"), \
+                mock.patch.dict(os.environ, limpio, clear=True):
+            entrada.preparar_linux()
+            return os.environ.get("QT_QPA_PLATFORM")
+
+    def test_xwayland_usa_xcb(self):
+        self.assertEqual(self._correr({"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}), "xcb")
+
+    def test_wayland_puro_sin_display_no_fuerza_xcb(self):
+        self.assertIsNone(self._correr({"WAYLAND_DISPLAY": "wayland-0"}))
+
+    def test_sin_pantalla_usa_offscreen(self):
+        self.assertEqual(self._correr({}), "offscreen")
+
+    def test_respeta_eleccion_del_usuario(self):
+        self.assertEqual(
+            self._correr({"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0", "QT_QPA_PLATFORM": "wayland"}),
+            "wayland",
+        )
 
 
 if __name__ == "__main__":

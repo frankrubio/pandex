@@ -3,6 +3,20 @@
 Cada versión, en lenguaje simple. Pandex muestra la sección de la versión nueva
 cuando buscas actualizaciones desde el menú.
 
+## 2.10.0
+
+- **Instalación fácil para las 3 familias de Linux (Debian/Ubuntu/Mint, Fedora y Arch/CachyOS).**
+  `instalar.sh` detecta automáticamente tu distribución sin usar `sudo`, añade `./instalar.sh --revisar`
+  para diagnosticar qué falta antes de instalar y agrupa los programas faltantes (necesarios y
+  opcionales) en un comando listo para copiar y pegar (`apt`, `dnf` o `pacman -S --needed`).
+- **Mensajes dentro de Pandex adaptados a tu Linux.** Los avisos de `rclone`/`fuse3`, Tesseract
+  (OCR), Firefox y `curl` muestran los nombres de paquete y el gestor exacto de tu familia de Linux
+  (y no sugieren `sudo apt` en Fedora, Arch/CachyOS u otras distribuciones).
+- **Mejor compatibilidad con Wayland puro.** Al arrancar en Linux, Pandex usa XWayland (`xcb`)
+  solo cuando `DISPLAY` está disponible y deja Wayland nativo si no hay XWayland.
+- **Documentación y reporte de errores actualizados.** `docs/linux.md`, `README.md`, `docs/ayuda.md`
+  y la plantilla de issues cubren paso a paso Debian/Ubuntu/Mint, Fedora y Arch/CachyOS.
+
 ## 2.9.1
 
 - **Privacidad y credenciales reforzadas.** Los tokens de `rclone` (OneDrive y Google Drive en Linux)

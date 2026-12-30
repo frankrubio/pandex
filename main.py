@@ -29,12 +29,14 @@ def identidad_en_windows():
 
 def preparar_linux():
     """En Wayland una ventana no puede moverse ni quedar siempre encima: la mascota necesita
-    ambas cosas, así que se abre por XWayland (``xcb``) salvo que el usuario elija otra.
-    Sin pantalla (p. ej. lanzado por el sistema antes de iniciar sesión) trabaja invisible."""
+    ambas cosas, así que usa XWayland (``xcb``) cuando está disponible (``DISPLAY`` presente),
+    salvo que el usuario elija otra plataforma. En Wayland puro sin XWayland deja que Qt use
+    ``wayland`` en vez de fallar. Sin pantalla trabaja invisible."""
     if not sys.platform.startswith("linux"):
         return
     if os.environ.get("WAYLAND_DISPLAY"):
-        os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
+        if os.environ.get("DISPLAY"):
+            os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
     elif not os.environ.get("DISPLAY"):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 

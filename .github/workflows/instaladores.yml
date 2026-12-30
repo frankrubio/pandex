@@ -39,6 +39,7 @@ jobs:
       - name: instalar.sh
         if: runner.os == 'Linux'
         run: |
+          ./instalar.sh --revisar
           ls -A ~/.cache 2>/dev/null | sort > "$RUNNER_TEMP/cache-antes.txt" || true
           ./instalar.sh < /dev/null
           # P3: el instalador no deja nada nuevo en ~/.cache

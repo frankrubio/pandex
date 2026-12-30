@@ -93,7 +93,7 @@ Configuración → Tareas → **Configurar Canvas…** y vuelve a marcar tus cur
 Mejor no, porque el acceso directo apunta a la carpeta original. Si ya lo moviste, ejecuta otra vez el instalador desde la carpeta nueva (`instalar.bat` en Windows, `./instalar.sh` en Linux): rehace el acceso directo para esa carpeta.
 
 **¿Funciona en Mac o Linux?**
-En Linux sí (Mint, Ubuntu y parecidos): sigue [la guía de Linux](linux.md). En Mac, no.
+En Linux sí: familia Debian/Ubuntu/Mint (`apt`), familia Fedora (`dnf`) y familia Arch/CachyOS (`pacman`). Sigue [la guía de Linux](linux.md). En Mac, no.
 
 ## ¿Tengo Pandex dos veces?
 

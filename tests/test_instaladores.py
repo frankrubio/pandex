@@ -157,6 +157,125 @@ cp "{self.servido}" "$destino"
         self.assertEqual(self.sin_restos(), [])
 
 
+@unittest.skipIf(rutas.WINDOWS or not shutil.which("bash"), "distro_linux.sh e instalar.sh son para Linux")
+class DistroLinuxEnShell(unittest.TestCase):
+    """DIS-01, DIS-02 y DIS-03: detección en shell, paridad con Python e instalar.sh --revisar."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pandex-distro-sh-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _os_release(self, texto):
+        ruta = self.tmp / "os-release"
+        ruta.write_text(texto, encoding="utf-8")
+        return ruta
+
+    def _llamar_helper(self, comando_sh, os_release=None, path=None):
+        env = {**os.environ}
+        if os_release is not None:
+            env["PANDEX_OS_RELEASE"] = str(os_release)
+        if path is not None:
+            env["PATH"] = path
+        script = f'source "{RAIZ / "herramientas" / "distro_linux.sh"}"\n{comando_sh}\n'
+        return subprocess.run([shutil.which("bash"), "-c", script], capture_output=True, text=True, env=env, timeout=30)
+
+    def test_tabla_shell_coincide_con_python(self):
+        """DIS-02: los comandos de distro_linux.sh y pandex/linux_distro.py nunca divergen."""
+        from pandex import linux_distro
+
+        claves = ("venv", "xcb_cursor", "rclone", "tesseract", "tesseract_spa", "ghostscript", "firefox", "curl", "git")
+        for familia in ("debian", "fedora", "arch", "otra"):
+            for clave in claves:
+                with self.subTest(familia=familia, clave=clave):
+                    r = self._llamar_helper(f'PANDEX_FAMILIA="{familia}"; pandex_comando_instalar "{clave}"')
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertEqual(r.stdout.strip(), linux_distro.comando_instalar(clave, familia=familia))
+
+    def test_detecta_familias_desde_os_release_y_gestores(self):
+        casos = [
+            ('PRETTY_NAME="Linux Mint 22"\nID=linuxmint\nID_LIKE="ubuntu debian"\n', "debian", "Linux Mint 22"),
+            ('PRETTY_NAME="Fedora Linux 41"\nID=fedora\n', "fedora", "Fedora Linux 41"),
+            ('PRETTY_NAME="CachyOS"\nID=cachyos\nID_LIKE=arch\n', "arch", "CachyOS"),
+            ('PRETTY_NAME="openSUSE"\nID=opensuse-tumbleweed\n', "otra", "openSUSE"),
+        ]
+        sin_gestores = self.tmp / "bin-vacio"
+        sin_gestores.mkdir()
+        for contenido, fam, nombre in casos:
+            with self.subTest(distro=nombre):
+                r = self._llamar_helper(
+                    'pandex_detectar_distro; printf "%s|%s\\n" "$PANDEX_FAMILIA" "$PANDEX_DISTRO_NOMBRE"',
+                    os_release=self._os_release(contenido),
+                    path=f"{sin_gestores}",
+                )
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(r.stdout.strip(), f"{fam}|{nombre}")
+
+    def test_instalar_revisar_por_familia(self):
+        """DIS-03: instalar.sh --revisar diagnostica sin crear .venv y da comandos por familia."""
+        casos = [
+            ('PRETTY_NAME="Linux Mint 22"\nID=linuxmint\nID_LIKE="ubuntu debian"\n', "familia Debian/Ubuntu", "sudo apt install"),
+            ('PRETTY_NAME="Fedora Linux 41"\nID=fedora\n', "familia Fedora", "sudo dnf install"),
+            ('PRETTY_NAME="CachyOS"\nID=cachyos\nID_LIKE=arch\n', "familia Arch", "sudo pacman -S --needed"),
+            ('PRETTY_NAME="openSUSE"\nID=opensuse-tumbleweed\n', "otra", None),
+        ]
+        # Entorno simulado sin navegador/rclone/gs/xcb para comprobar los avisos agrupados
+        bin_falso = self.tmp / "bin"
+        bin_falso.mkdir()
+        for util in ("uname", "dirname", "grep", "cut", "tr", "sed", "head", "python3"):
+            origen = shutil.which(util)
+            if origen:
+                os.symlink(origen, bin_falso / util)
+        for contenido, etiqueta, gestor in casos:
+            with self.subTest(etiqueta=etiqueta):
+                env = {
+                    **os.environ,
+                    "PATH": str(bin_falso),
+                    "PANDEX_OS_RELEASE": str(self._os_release(contenido)),
+                    "PANDEX_SIN_LDCONFIG": "1",
+                }
+                r = subprocess.run([shutil.which("bash"), str(RAIZ / "instalar.sh"), "--revisar"], cwd=self.tmp,
+                                   capture_output=True, text=True, env=env, timeout=30)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertFalse((self.tmp / ".venv").exists(), "--revisar no crea .venv")
+                self.assertIn(etiqueta, r.stdout)
+                if gestor:
+                    self.assertIn(gestor, r.stdout)
+                else:
+                    self.assertIn("Instálalos con:  instala ", r.stdout)
+                    self.assertIn("Referencia:", r.stdout)
+                    self.assertIn("Debian/Ubuntu/Mint:", r.stdout)
+                    self.assertIn("Fedora:", r.stdout)
+                    self.assertIn("Arch/CachyOS:", r.stdout)
+
+    def test_python_portatil_sin_curl_sugiere_comando_de_la_familia(self):
+        raiz = self.tmp / "pandex"
+        (raiz / "herramientas").mkdir(parents=True)
+        for nombre in ("python_portatil.sh", "python_portatil.txt", "distro_linux.sh"):
+            shutil.copy2(RAIZ / "herramientas" / nombre, raiz / "herramientas")
+        bin_sin_curl = self.tmp / "bin-sin-curl"
+        bin_sin_curl.mkdir()
+        for util in ("uname", "dirname", "grep", "rm", "tr", "sed"):
+            origen = shutil.which(util)
+            if origen:
+                os.symlink(origen, bin_sin_curl / util)
+        for contenido, esperado in (
+            ('ID=cachyos\nID_LIKE=arch\n', "sudo pacman -S --needed curl"),
+            ('ID=fedora\n', "sudo dnf install curl"),
+            ('ID=ubuntu\nID_LIKE=debian\n', "sudo apt install curl"),
+        ):
+            with self.subTest(esperado=esperado):
+                env = {
+                    "HOME": str(self.tmp),
+                    "PATH": str(bin_sin_curl),
+                    "PANDEX_PYTHON": "portatil",
+                    "PANDEX_OS_RELEASE": str(self._os_release(contenido)),
+                }
+                r = subprocess.run([shutil.which("bash"), "herramientas/python_portatil.sh"], cwd=raiz,
+                                   capture_output=True, text=True, env=env, timeout=30)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(esperado, r.stdout)
+
+
 class LosInstaladoresLoUsan(unittest.TestCase):
     def test_instaladores_bajan_python_solo_si_hace_falta(self):
         sh = (RAIZ / "instalar.sh").read_text(encoding="utf-8")

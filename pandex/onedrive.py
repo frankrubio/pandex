@@ -25,6 +25,7 @@ import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from . import linux_distro
 from .log import get_logger, ocultar
 from .rutas import DATOS, WINDOWS, carpeta_privada, privado
 
@@ -33,7 +34,14 @@ log = get_logger("pandex.onedrive")
 CONF = DATOS / "rclone.conf"
 CUENTAS = DATOS / "onedrive.json"
 ENLACE = re.compile(r"https?://127\.0\.0\.1:\d+/auth\S*")
-INSTALAR = "sudo apt install rclone fuse3"
+
+
+def comando_instalar():
+    """Comando para instalar ``rclone`` y ``fuse3`` según la familia de Linux (P2: sin sudo)."""
+    return linux_distro.comando_instalar("rclone")
+
+
+INSTALAR = comando_instalar()
 SERVICIOS = {"onedrive": "OneDrive", "drive": "Google Drive"}
 _SCOPE_DRIVE_B64 = "eyJzY29wZSI6ImRyaXZlIn0"  # {"scope":"drive"}
 _REMOTO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
@@ -630,7 +638,7 @@ class Conexion:
         if not self.nombre:
             raise ErrorOneDrive("Ponle un nombre a la cuenta, por ejemplo «UTEC» o «Personal».")
         if not disponible():
-            raise ErrorOneDrive(f"Falta rclone. Instálalo con: {INSTALAR}")
+            raise ErrorOneDrive(f"Falta rclone. Instálalo con: {comando_instalar()}")
         remoto = _slug(self.nombre)
         carpeta_privada(CONF.parent)
         self.proceso = subprocess.Popen(
@@ -737,7 +745,7 @@ def montar(cuenta):
         return
     remoto = _validar_remoto(cuenta.remoto)
     if not disponible():
-        raise ErrorOneDrive(f"Falta rclone. Instálalo con: {INSTALAR}")
+        raise ErrorOneDrive(f"Falta rclone. Instálalo con: {comando_instalar()}")
     etiqueta = SERVICIOS.get(cuenta.servicio, "OneDrive")
     carpeta = cuenta.ruta
     carpeta.mkdir(parents=True, exist_ok=True)
@@ -775,7 +783,7 @@ def montar(cuenta):
         log.error("rclone mount falló (%s): %s", r.returncode, detalle or "sin salida")
         texto = " ".join(detalle).lower()
         if "fusermount" in texto or "fuse" in texto:
-            raise ErrorOneDrive(f"Falta FUSE para montar {etiqueta}. Instálalo con: {INSTALAR}")
+            raise ErrorOneDrive(f"Falta FUSE para montar {etiqueta}. Instálalo con: {comando_instalar()}")
         if "token" in texto or "unauthorized" in texto or "invalid_grant" in texto:
             raise ErrorOneDrive(f"Tu sesión de {etiqueta} caducó: quita la cuenta y conéctala de nuevo.")
         raise ErrorOneDrive(f"No pude abrir tu {etiqueta}. El motivo exacto está en «Ver registro».")
